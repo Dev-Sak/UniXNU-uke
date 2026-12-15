@@ -180,6 +180,8 @@ jobs:
         #     (required for userland unverified root publication).
         env:
           DEFCONFIG_NAME: ${{ inputs.defconfig || 'uke-userland_defconfig' }}
+          UKE_PAT: ${{ secrets.UKE_PAT }}
+          GH_PAT_PRIVATE: ${{ secrets.GH_PAT_PRIVATE }}
         run: |
           # QEMU dispatch: docs/qemu-board-overlay.toml owns the board copy and
           # RUN-STEPS.md owns the flow. Every mutation below is tablet bring-up
@@ -256,6 +258,70 @@ jobs:
           print(f'native_ufs tick counters relocated above guard (was line {index + 1}, guard {guard + 1})')
           PY
           test "$(grep -c '^volatile uint64_t native_ufs_verify_ticks' UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp)" = "1"
+          # Tolerant fileset-reference restore: board.toml's
+          # --fileset-reference path is read by emit_prelink.py:335 relative to
+          # the process cwd, and prelink runs with cwd = the assembled tree
+          # (scripts/unixnu/kernel.py:405), so "refer/..." resolves under
+          # <work>/tree/refer/. When the latest successful
+          # build-fileset-reference.yml run has an unexpired
+          # uke-fileset-reference artifact, stage its comparison kernel into
+          # the bootstrap and selected-defconfig trees and keep the argument;
+          # otherwise warn and let the caller strip it (previous behavior).
+          restore_fileset_reference() {
+            local token rel run_id artifact_id tmp reference boardname osseg stem work
+            token="${UKE_PAT:-${GH_PAT_PRIVATE:-}}"
+            rel=$(python3 -c 'import tomllib;a=tomllib.load(open("UniXNU-uke/board.toml","rb")).get("kernel",{}).get("prelink",{}).get("extra_args",[]);print(a[a.index("--fileset-reference")+1] if "--fileset-reference" in a else "")' 2>/dev/null || true)
+            [ -n "$rel" ] || return 1
+            if ! command -v gh >/dev/null 2>&1; then
+              echo "::warning::fileset reference: gh is not installed; stripping --fileset-reference"
+              return 1
+            fi
+            if [ -z "$token" ]; then
+              echo "::warning::fileset reference: neither UKE_PAT nor GH_PAT_PRIVATE is set; stripping --fileset-reference"
+              return 1
+            fi
+            run_id=$(GH_TOKEN="$token" gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-fileset-reference.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)
+            if [ -z "$run_id" ]; then
+              echo "::warning::fileset reference: no successful build-fileset-reference.yml run in $GITHUB_REPOSITORY; stripping --fileset-reference"
+              return 1
+            fi
+            artifact_id=$(GH_TOKEN="$token" gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "uke-fileset-reference" and (.expired | not)) | .id' 2>/dev/null | head -1 || true)
+            if [ -z "$artifact_id" ]; then
+              echo "::warning::fileset reference: run $run_id has no unexpired uke-fileset-reference artifact; stripping --fileset-reference"
+              return 1
+            fi
+            tmp=$(mktemp -d)
+            if ! GH_TOKEN="$token" gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$tmp/artifact.zip" 2>/dev/null \
+               || ! python3 -m zipfile -e "$tmp/artifact.zip" "$tmp/artifact"; then
+              echo "::warning::fileset reference: artifact $artifact_id download or extraction failed; stripping --fileset-reference"
+              rm -rf "$tmp"
+              return 1
+            fi
+            reference=$(find "$tmp/artifact" -type f -name "$(basename "$rel")" | head -1 || true)
+            if [ -z "$reference" ]; then
+              echo "::warning::fileset reference: artifact $artifact_id has no $(basename "$rel"); stripping --fileset-reference"
+              rm -rf "$tmp"
+              return 1
+            fi
+            if [ -f "$tmp/artifact/SHA256SUMS" ] && ! ( cd "$tmp/artifact" && sha256sum -c --quiet SHA256SUMS ); then
+              echo "::warning::fileset reference: artifact $artifact_id fails its SHA256SUMS check; stripping --fileset-reference"
+              rm -rf "$tmp"
+              return 1
+            fi
+            boardname=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+            osseg=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+            stem="${DEFCONFIG_NAME%_defconfig}"
+            for work in "UniXNU/out/$boardname/$osseg/bootstrap" "UniXNU/out/$boardname/$osseg/$stem"; do
+              if ! { mkdir -p "$work/tree/$(dirname "$rel")" && cp "$reference" "$work/tree/$rel"; }; then
+                echo "::warning::fileset reference: could not stage $rel under $work; stripping --fileset-reference"
+                rm -rf "$tmp"
+                return 1
+              fi
+            done
+            rm -rf "$tmp"
+            echo "fileset reference staged at $rel for $boardname/$osseg (bootstrap + $stem) from run $run_id"
+            return 0
+          }
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           python3 - <<'PY'
           import re, tomllib
@@ -545,15 +611,20 @@ jobs:
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           # Prelink fileset reference: emit_prelink.py:335 reads the path
           # unconditionally (--allow-missing only tolerates missing matched
-          # symbols in the report, fileset_emit.py:765-774) and nothing
-          # stages refer/apple-fileset-reference/<sha>.macho on either path.
-          # Drop the arg from the runner copy; prelink then reports unmatched
+          # symbols in the report, fileset_emit.py:765-774). Restore the
+          # comparison kernel from the latest successful
+          # build-fileset-reference.yml artifact when available; otherwise
+          # drop the arg from the runner copy so prelink reports unmatched
           # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
-          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+          if ! grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+            echo "fileset reference: --fileset-reference absent from board.toml; nothing to restore or strip"
+          elif restore_fileset_reference; then
+            echo "fileset reference restored; keeping --fileset-reference in board.toml"
+          else
             perl -pi -e 's/"--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+            if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
+            python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           fi
-          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
-          python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
@@ -694,15 +765,20 @@ jobs:
           echo "ZAP pin reconciled to tablet set in runner copies"
           # Prelink fileset reference: emit_prelink.py:335 reads the path
           # unconditionally (--allow-missing only tolerates missing matched
-          # symbols in the report, fileset_emit.py:765-774) and nothing
-          # stages refer/apple-fileset-reference/<sha>.macho on either path.
-          # Drop the arg from the runner copy; prelink then reports unmatched
+          # symbols in the report, fileset_emit.py:765-774). Restore the
+          # comparison kernel from the latest successful
+          # build-fileset-reference.yml artifact when available; otherwise
+          # drop the arg from the runner copy so prelink reports unmatched
           # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
-          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+          if ! grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+            echo "fileset reference: --fileset-reference absent from board.toml; nothing to restore or strip"
+          elif restore_fileset_reference; then
+            echo "fileset reference restored; keeping --fileset-reference in board.toml"
+          else
             perl -pi -e 's/"--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+            if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
+            python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           fi
-          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
-          python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           # --- Batch v1 runner patches (chair Round-2 council) ---
           # Pre-link duplicate audit (chair): every symbol this build stubs or
           # expects from bring-up providers must have exactly ONE strong
