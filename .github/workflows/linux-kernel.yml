@@ -777,6 +777,31 @@ jobs:
           PY
           grep -q "'-I', '.cache/xnu-work/osfmk'" UniXNU-uke/scripts/build-boot-log.py || { echo "::error::boot-log include patch did not apply"; exit 1; }
           python3 -m py_compile UniXNU-uke/scripts/build-boot-log.py || { echo "::error::build-boot-log.py does not parse after include patch"; exit 1; }
+          # Tolerant [video] read (verifier B, QEMU): the overlay deletes
+          # [video], but the display builder is in the QEMU archive list and
+          # reads board['video']['firmware'] unconditionally -> KeyError.
+          # Keep hardware semantics identical when the section exists; skip
+          # the VPU firmware section otherwise.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/scripts/build-native-legacy-display-27.py')
+          source = p.read_text()
+          old_head = "    video_firmware_pin = tomllib.load(board_file)['video']['firmware']\n"
+          assert source.count(old_head) == 1, source.count(old_head)
+          source = source.replace(old_head, "    video_firmware_pin = tomllib.load(board_file).get('video', {}).get('firmware', {})\n")
+          marker = 'video_firmware = video_device / video_firmware_pin'
+          start = source.index(marker)
+          end_marker = 'board_objects.append(video_object)\n'
+          end = source.index(end_marker, start) + len(end_marker)
+          body = source[start:end]
+          assert body.count('video_object') == 3, body.count('video_object')
+          indented = ''.join(('    ' + line if line.strip() else line) for line in body.splitlines(keepends=True))
+          new = 'if video_firmware_pin:\n' + indented + "else:\n    print('Video: [video] firmware absent; skipping the VPU firmware section')\n"
+          source = source[:start] + new + source[end:]
+          p.write_text(source)
+          print('display builder tolerant [video] read applied')
+          PY
+          python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after [video] patch"; exit 1; }
           # TM pin provenance (chair): proprietary-files.txt:11 pins
           # 12ce2693... for the TM blob but our unit's ODM file hashes
           # 0e68bebf... (harvested twice via root shell) - reconcile the
@@ -850,7 +875,6 @@ jobs:
           UKE_TOUCH_B64_1: ${{ secrets.UKE_TOUCH_B64_1 }}
           UKE_TOUCH_B64_2: ${{ secrets.UKE_TOUCH_B64_2 }}
         run: |
-          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_TOUCH_B64_0:-}" ]; then
             echo "::warning::UKE_TOUCH_B64_0 secret absent on this fork; touch firmware not staged (empty touch object)"
             exit 0
@@ -901,7 +925,6 @@ jobs:
           UKE_FW_B64_23: ${{ secrets.UKE_FW_B64_23 }}
           UKE_FW_B64_24: ${{ secrets.UKE_FW_B64_24 }}
         run: |
-          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_FW_B64_0:-}" ]; then
             echo "::warning::UKE_FW_B64_0 secret absent on this fork; video/audio/nanosic firmware not staged"
             exit 0
