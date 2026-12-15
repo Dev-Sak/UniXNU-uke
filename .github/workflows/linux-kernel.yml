@@ -540,7 +540,7 @@ jobs:
           printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
-          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           # Prelink fileset reference: emit_prelink.py:335 reads the path
@@ -1227,6 +1227,18 @@ jobs:
           test "$(sha256sum UniXNU-uke/.cache/firmware/uke-bluetooth/msnv12.bin | awk '{print $1}')" = "0da6a994a180829d6af64b5539c20153492a6dd488d8b1bcdbce7f3954459867"
           ls -l UniXNU-uke/.cache/firmware/uke-bluetooth
 
+      - name: Restore the Ath12kWifi deps cache
+        # The locked linux/freebsd/supplicant sources are a ~90MB+ clone that
+        # fetch-sources.py only does once; cache them across runs. Key hashes
+        # the module's source-lock.json (present after the feeds checkout);
+        # the FreeBSD pre-seed guard sees deps/freebsd/.git and validates the
+        # locked revision instead of cloning.
+        uses: actions/cache/restore@v4
+        with:
+          path: UniXNU/out/feeds/Ath12kWifi-*/deps
+          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU/out/feeds/Ath12kWifi-*/tools/source-lock.json') }}
+          restore-keys: athdeps-${{ runner.os }}-
+
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
         # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
@@ -1334,7 +1346,16 @@ jobs:
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi not selected: skipping fetch-sources"; fi
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then
+            for attempt in 1 2 3; do
+              if python3 "$ATH/tools/fetch-sources.py"; then break; fi
+              echo "fetch-sources attempt $attempt failed"
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              if [ "$attempt" = 1 ]; then sleep 20; else sleep 60; fi
+            done
+          else
+            echo "Ath12kWifi not selected: skipping fetch-sources"
+          fi
           # fs19xx pin lookup reads ROOT(tree)/proprietary-files.txt, which
           # tree assembly deliberately does not copy into trees (chair macOS
           # attempt-11: FileNotFoundError at display build :592). Copy it in.
@@ -1484,7 +1505,16 @@ jobs:
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi not selected: skipping fetch-sources"; fi
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then
+            for attempt in 1 2 3; do
+              if python3 "$ATH/tools/fetch-sources.py"; then break; fi
+              echo "fetch-sources attempt $attempt failed"
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              if [ "$attempt" = 1 ]; then sleep 20; else sleep 60; fi
+            done
+          else
+            echo "Ath12kWifi not selected: skipping fetch-sources"
+          fi
           # proprietary-files.txt into this tree for the fs19xx pin lookup
           # (tree assembly does not copy it; see Bootstrap step note).
           test -f "$workspace/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$workspace/proprietary-files.txt"
@@ -1736,6 +1766,14 @@ jobs:
         with:
           path: /home/runner/unixnu-toolchain
           key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang', 'UniXNU/scripts/linux/llvm-xnu-builtin-type.patch', 'UniXNU/scripts/linux/iig-port-*.patch', 'UniXNU/scripts/linux/TargetConditionals.h', 'UniXNU/scripts/linux/install', 'UniXNU/scripts/linux/gm4') }}
+
+      - name: Save the Ath12kWifi deps cache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: UniXNU/out/feeds/Ath12kWifi-*/deps
+          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU/out/feeds/Ath12kWifi-*/tools/source-lock.json') }}
 
       - name: Note (no public artifact)
         if: always()
