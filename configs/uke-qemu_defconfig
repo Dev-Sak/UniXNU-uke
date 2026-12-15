@@ -6,12 +6,14 @@
 #   * VirtIO MMIO block and console, no UFS and no source storage
 #   * RamBlock for the Data seed, owned legacy display over QEMU ramfb,
 #     no Adreno GPU
-# The owner chain of the baseline is kept. Its build-time dependency closure
+# The owner chain is the full owned set, as in uke-full-plus_defconfig (the
+# CPU baseline leaves the verified-root probe, root audit/trust and boot
+# manifest off). Its build-time dependency closure
 # (scripts/build-xnu-4k-baseline.sh:307-311, 398-401, 432-435) needs the
 # verified-root probe, owner root audit/trust and the boot manifest; the
 # VirtIO block transport supplies the "actual mounted-media binding and
 # verified block storage" that owner root trust requires (line 307-311).
-# The board overlay and the run steps are in board/ and RUN-STEPS.md.
+# The board overlay is docs/qemu-board-overlay.toml.
 
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_BRINGUP_OWNER_CACHE=y
