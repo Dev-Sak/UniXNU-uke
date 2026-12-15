@@ -539,9 +539,10 @@ jobs:
           # Drop the arg from the runner copy; prelink then reports unmatched
           # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
           if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
-            perl -pi -e 's/--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+            perl -pi -e 's/"--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
           fi
           if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
+          python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
@@ -687,9 +688,10 @@ jobs:
           # Drop the arg from the runner copy; prelink then reports unmatched
           # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
           if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
-            perl -pi -e 's/--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+            perl -pi -e 's/"--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
           fi
           if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
+          python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           # --- Batch v1 runner patches (chair Round-2 council) ---
           # Pre-link duplicate audit (chair): every symbol this build stubs or
           # expects from bring-up providers must have exactly ONE strong
