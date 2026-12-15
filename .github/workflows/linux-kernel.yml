@@ -1110,8 +1110,9 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOOTWORK="out/uke/$OSSEG/bootstrap"
-          FULLWORK="out/uke/$OSSEG/$STEM"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          BOOTWORK="out/$BOARDNAME/$OSSEG/bootstrap"
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke
           # Cold-tree fragment leak (runs 49477533682/49482874668): the timer
           # unset now lives in the SOURCE bootstrap_defconfig (Bring-up
@@ -1273,7 +1274,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          WORKTREE="out/uke/$OSSEG/$STEM/tree"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          WORKTREE="out/$BOARDNAME/$OSSEG/$STEM/tree"
           mkdir -p "$WORKTREE/build/display-analysis"
           WORKTREE="$WORKTREE" python3 - <<'PY'
           import json, os
@@ -1288,7 +1290,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          workspace="out/uke/$OSSEG/$STEM/tree"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          workspace="out/$BOARDNAME/$OSSEG/$STEM/tree"
           BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
           # Assemble this (userland) tree explicitly on a cold runner, then
           # stage its pre-archive inputs: Ath12kWifi locked deps + TM touch
@@ -1370,7 +1373,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          FULLWORK="out/uke/$OSSEG/$STEM"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
           grep -nE 'LEGACY_DISPLAY|NATIVE_UFS|BUILD_ARCHIVES|CORECRYPTO14' "$FULLWORK/.config" | tail -8 || true
           ./unixnu status
@@ -1431,7 +1435,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          FULLWORK="out/uke/$OSSEG/$STEM"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           cfg="$FULLWORK/.config"
           macho="$FULLWORK/kernel/kernel.macho"
           seed="build/owner-data-fixture/owner-data-80.dbr"
@@ -1475,7 +1480,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          FULLWORK="out/uke/$OSSEG/$STEM"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           mkdir -p ../artifacts
           if [ -f "$FULLWORK/kernel/kernel.macho" ]; then
             cp "$FULLWORK/kernel/kernel.macho" ../artifacts/
@@ -1505,7 +1511,8 @@ jobs:
           test -n "${GH_PAT_PRIVATE:-}" || { echo "::error::repo secret GH_PAT_PRIVATE is empty on this fork"; exit 1; }
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          FULLWORK="UniXNU/out/uke/$OSSEG/$STEM"
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          FULLWORK="UniXNU/out/$BOARDNAME/$OSSEG/$STEM"
           test -f "$FULLWORK/kernel/kernel.macho"
           test -f "$FULLWORK/kernel/kernel.json"
           SHA=$(sha256sum "$FULLWORK/kernel/kernel.macho" | awk '{print $1}')
