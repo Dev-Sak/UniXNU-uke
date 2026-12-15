@@ -309,6 +309,11 @@ jobs:
           print(f'pre-link audit: {len(archives)} archives, {len(SYMBOLS)} symbols, {bad} duplicate(s)')
           sys.exit(1 if bad else 0)
           EOF
+          # baseline's ROOT is the tree (scripts copied from core+device at
+          # assembly); install the audit into the CORE checkout too so
+          # $ROOT/scripts/check-loaded-archive-dups.py always resolves.
+          cp UniXNU-uke/scripts/check-loaded-archive-dups.py UniXNU/scripts/check-loaded-archive-dups.py
+          test -f UniXNU/scripts/check-loaded-archive-dups.py
           # OWNER gates exempt under BRINGUP_OWNER_CACHE + kern_exec flag +
           # DATA stamp identity + prelinked OSKext -U (crypto pair, userland):
           python3 - <<'PY'
@@ -330,8 +335,12 @@ jobs:
               '"$OWNER_DATA_MOUNT:$NATIVE_RAM_BLOCK:${XNU_OWNER_CACHE_VOLUME_UUID:-}:${XNU_OWNER_ROOT_VOLUME_UUID:-}:${XNU_OWNER_APP_VOLUME_UUID:-}:${XNU_OWNER_DATA_VOLUME_UUID:-}"', cnt=2)
           rep('EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")',
               'EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14" "OSKext.cpo_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")')
+          # OWNER_CACHE stamp identity: a cached kern_exec.o built WITHOUT
+          # -DXNU_BRINGUP_OWNER_CACHE must not be reused after flips (:525/:527).
+          rep('"$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP"',
+              '"$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP:${XNU_BRINGUP_OWNER_CACHE:-0}"', cnt=2)
           rep('  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")',
-              '  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
+              '  test -f "$ROOT/scripts/check-loaded-archive-dups.py"\n  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
           rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
           p.write_text(t)
