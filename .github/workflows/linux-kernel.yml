@@ -168,6 +168,39 @@ jobs:
           print(f"board overrides OK: userdata {total} B, root_policies/native-source-storage stripped, native-ufs-root kept, native-ufs-allow-unverified=1 added")
           PY
 
+      - name: Stage devauth TA set (chunked secrets, if present)
+        # Bootstrap archives run build-native-legacy-display-27, whose
+        # keyboard-auth-assets.pack() reads the pinned devauth TA set from
+        # UniXNU-uke/.cache/firmware/devauth/ and hash-verifies every file
+        # against package/KeyboardAuthFirmware.json -- it dies
+        # FileNotFoundError without them. Supply like the GPU firmware:
+        # tar.gz of devauth.mdt+b00..b08, base64, 35940-raw chunks
+        # (~86k b64 chars = 2 chunks) in secrets UKE_DEVAUTH_B64_0/_1.
+        # If the secrets are absent this step warns and continues: the
+        # bootstrap archive will then fail at the devauth pack (recorded
+        # as the test outcome, not masked).
+        env:
+          UKE_DEVAUTH_B64_0: ${{ secrets.UKE_DEVAUTH_B64_0 }}
+          UKE_DEVAUTH_B64_1: ${{ secrets.UKE_DEVAUTH_B64_1 }}
+        run: |
+          if [ -z "${UKE_DEVAUTH_B64_0:-}" ]; then
+            echo "::warning::UKE_DEVAUTH_B64_0 secret absent on this fork; devauth TA set not staged (bootstrap display archive will fail at keyboard-auth-assets.pack)"
+            exit 0
+          fi
+          mkdir -p UniXNU-uke/.cache/firmware/devauth
+          { printf '%s' "$UKE_DEVAUTH_B64_0"; printf '%s' "${UKE_DEVAUTH_B64_1:-}"; } \
+            | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware/devauth
+          ls -l UniXNU-uke/.cache/firmware/devauth
+          python3 - <<'PY'
+          import json, runpy
+          from pathlib import Path
+          dev = Path('UniXNU-uke')
+          manifest = json.loads((dev / 'package/KeyboardAuthFirmware.json').read_text())
+          pack = runpy.run_path(str(dev / 'scripts/keyboard-auth-assets.py'))['pack']
+          raw, mdt = pack(dev / '.cache/firmware/devauth', manifest)
+          print(f'devauth pack OK: image {len(raw)} B, mdt {mdt} B (hashes match manifest)')
+          PY
+
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
         # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
@@ -198,6 +231,25 @@ jobs:
           test -f "$BOOTWORK/tree/scripts/prepare-uke-gmu.py"
           python3 "$BOOTWORK/tree/scripts/prepare-uke-gmu.py" --force
           test -f "$BOOTWORK/tree/build/sheng-gmu/ShengGmuSource.h"
+          # Stage the remaining bootstrap-tree inputs BEFORE its archives run
+          # (chair macOS findings; December passed via cache masking):
+          # kernelcache.decompressed, display-ABI seed, explicit TM touch blob.
+          ./unixnu ipsw fetch KernelCache -D ../UniXNU-uke
+          BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
+          mkdir -p "$BOOTWORK/tree/.cache/firmware/kernelcache.macho" \
+                   "$BOOTWORK/tree/build/display-analysis"
+          cp "out/ipsw/$BUILDSEG/kernelcache.decompressed" \
+             "$BOOTWORK/tree/.cache/firmware/kernelcache.macho/kernelcache.release.ipad7.decompressed"
+          BOOTWORK="$BOOTWORK" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ['BOOTWORK']) / 'tree/build/display-analysis/mobile-graphics-legacy-abi.json'
+          if not p.exists():
+              p.write_text(json.dumps({'runtime_metadata_checkpoint_sha256': '3044c2beff552911605994c0dc7aa73182066cbb5aed0b396999ceeb5a96da2b'}) + '\n')
+          PY
+          # Panel is TM (GPIO26 strap), gen-touch DEFAULT is the CSOT blob:
+          # pass the TM blob explicitly (absent blob -> empty touch object).
+          ( cd "$BOOTWORK/tree" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
           ./unixnu build kernel -D ../UniXNU-uke
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
@@ -236,7 +288,8 @@ jobs:
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
           workspace="out/uke/$OSSEG/$STEM/tree"
           BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
-          ( cd "$workspace" && python3 scripts/gen-touch-firmware.py )
+          # Explicit TM touch blob (panel is TM; DEFAULT is CSOT -- see above).
+          ( cd "$workspace" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
           mkdir -p "$workspace/.cache/firmware/kernelcache.macho"
           source="out/ipsw/$BUILDSEG/kernelcache.decompressed"
           test -f "$source"
