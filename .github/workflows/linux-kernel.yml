@@ -145,11 +145,223 @@ jobs:
           # (ADRENO/NATIVE_UFS appends, UFS/boot-log/stub matrix, pin
           # reconciles) and the board asserts are written for the tablet
           # board.toml -- the QEMU design unsets ADRENO/UFS and selects no
-          # ShengUfs/touch/Adreno components. So skip this whole step for
-          # uke-qemu_defconfig; the hardware path stays byte-identical.
+          # ShengUfs/touch/Adreno components. So for uke-qemu_defconfig apply
+          # the QEMU overlay to the runner board copy and skip the tablet
+          # bring-up; the hardware path stays byte-identical.
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
-            echo "uke-qemu_defconfig: tablet bring-up overrides skipped"
-            exit 0
+          python3 - <<'PY'
+          import re, tomllib
+          from pathlib import Path
+
+          # docs/qemu-board-overlay.toml supplies every SET value. Its DELETE lists are
+          # prose comments, encoded here with the exact expected occurrence counts.
+          SKIP = {('board', 'soc_source')}  # feeds.toml has no qemu-virt SoC source; the kernel series still uses soc:patches/xnu-12377/series
+          DELETE = {
+              ('kernel.embedded_components', 'NativeFocusPenPro'): 1,
+              ('kernel.embedded_components', 'QcomIris'): 1,
+              ('payload', 'ssc_assets'): 1,
+              ('payload', 'ssc_assets_sha256'): 1,
+              ('payload.adt', 'owned_memory_size'): 1,
+              ('payload.adt', 'owned_memory_excluded_ranges'): 1,
+              ('payload.adt', 'owned_memory_outside_ranges'): 1,
+              ('payload.adt', 'owned_memory_outside_reserved'): 1,
+              ('payload.adt', 'loader_inputs'): 1,
+              ('payload.adt', 'packed_data_ramdisk'): 1,
+              ('payload.adt', 'persistent_data'): 1,
+              ('payload.adt', 'ipad_identity'): 1,
+              ('payload.adt', 'root_match_volume_uuid'): 0,
+              # format 2 reads only the identity inputs; the make-uke-adt.py
+              # selector and its CPU register list are dead here.
+              ('payload.adt', 'tool'): 1,
+              ('payload.adt', 'cpu_regs'): 1,
+              ('adt.chosen.bytes', 'owner-boot-manifest-domain'): 1,
+              ('adt.chosen.bytes', 'mac-address-wifi0'): 1,
+              ('adt.chosen.u32', 'kernel-ctrr-to-be-enabled'): 1,
+              ('adt.chosen.u32', 'embedded-panic-log-size'): 1,
+              ('adt.chosen.u32', 'display-dot-pitch'): 1,
+              ('adt.chosen.u32', 'display-rotation'): 1,
+              # "optional; keep if QuartzCore needs it": the panel gamut is
+              # uke hardware identity, so the default DELETE applies.
+              ('adt.product.string', 'artwork-display-gamut'): 1,
+          }
+          SECTIONS = {  # header prefix -> exact number of matching sections to delete
+              'gpu': 5,                # [gpu] + [gpu.system_cache] + 3 [gpu.firmware_pins.*]
+              'video.firmware': 1, 'bootimg.dtb_node': 2,
+              'adt.product.u32': 1, 'adt.product.bytes': 1, 'adt.product.audio.u32': 1,
+              'adt.buttons': 4, 'adt.pram.bytes': 1, 'adt.gmu-memory.bytes': 1,
+          }
+          EMPTY = {'kernel.embedded_components', 'adt.chosen.u32'}  # headers dropped once emptied
+
+          HEADER = re.compile(r'^(\s*)(\[\[?[^\[\]]+\]\]?)\s*(?:#.*)?$')
+          KEY = re.compile(r'^(\s*)("(?:[^"\\]|\\.)*"|[A-Za-z0-9_.-]+)\s*=')
+
+
+          def unquote(key):
+              return key[1:-1] if key.startswith('"') else key
+
+
+          def sections(lines):
+              spans = []
+              for index, line in enumerate(lines):
+                  match = HEADER.match(line)
+                  if match:
+                      if spans:
+                          spans[-1] = (spans[-1][0], spans[-1][1], index)
+                      spans.append((match.group(2).strip('[]'), index, len(lines)))
+              return spans
+
+
+          def find_key(lines, section, key):
+              hits = []
+              for name, start, end in sections(lines):
+                  if name != section:
+                      continue
+                  for index in range(start + 1, end):
+                      match = KEY.match(lines[index])
+                      if match and unquote(match.group(2)) == key:
+                          hits.append(index)
+              if len(hits) != 1:
+                  raise SystemExit(f'{section}.{key}: expected exactly one key, found {len(hits)}')
+              return hits[0]
+
+
+          def value_end(lines, start):
+              at = lines[start].index('=')
+              depth, quoted, escape = 0, False, False
+              for index in range(start, len(lines)):
+                  for char in (lines[index][at:] if index == start else lines[index]):
+                      if quoted:
+                          if escape:
+                              escape = False
+                          elif char == '\\':
+                              escape = True
+                          elif char == '"':
+                              quoted = False
+                      elif char == '"':
+                          quoted = True
+                      elif char == '#':
+                          break
+                      elif char in '[{':
+                          depth += 1
+                      elif char in ']}':
+                          depth -= 1
+                  if depth == 0 and not quoted:
+                      return index
+              raise SystemExit(f'line {start + 1}: unterminated value')
+
+
+          def literal(value):
+              if isinstance(value, bool) or isinstance(value, int):
+                  return str(value).lower()
+              return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+          def set_value(lines, section, key, value):
+              index = find_key(lines, section, key)
+              prefix = lines[index][:lines[index].index('=')]
+              if not isinstance(value, list):
+                  if value_end(lines, index) != index:
+                      raise SystemExit(f'{section}.{key}: expected a single-line scalar')
+                  lines[index] = f'{prefix}= {literal(value)}\n'
+                  return
+              end = value_end(lines, index)
+              indent = KEY.match(lines[index]).group(1)
+              key_text = lines[index][:KEY.match(lines[index]).end()].rstrip()
+              lines[index:end + 1] = [f'{key_text} [\n'] + \
+                  [f'{indent}  {literal(item)},\n' for item in value] + [f'{indent}]\n']
+
+
+          def delete_key(lines, section, key, expected):
+              hits = [i for name, start, end in sections(lines) if name == section
+                      for i in range(start + 1, end)
+                      if KEY.match(lines[i]) and unquote(KEY.match(lines[i]).group(2)) == key]
+              if len(hits) != expected:
+                  raise SystemExit(f'{section}.{key}: expected {expected} to delete, found {len(hits)}')
+              if hits:
+                  del lines[hits[0]:value_end(lines, hits[0]) + 1]
+
+
+          def delete_sections(lines, prefix, expected):
+              matches = [(start, end) for name, start, end in sections(lines)
+                         if name == prefix or name.startswith(prefix + '.')]
+              if len(matches) != expected:
+                  raise SystemExit(f'[{prefix}]: expected {expected} sections, found {len(matches)}')
+              for start, end in reversed(matches):
+                  del lines[start:end]
+
+
+          def drop_empty(lines, name):
+              for header, start, end in reversed(sections(lines)):
+                  if header == name:
+                      if any(KEY.match(line) for line in lines[start + 1:end]):
+                          raise SystemExit(f'[{name}]: still has keys after the overlay deletes')
+                      del lines[start:end]
+
+
+          def leaves(value, path=()):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      yield from leaves(item, path + (key,))
+              else:
+                  yield path[:-1], path[-1], value
+
+
+          def diff(before, after, prefix=()):
+              if isinstance(before, dict) and isinstance(after, dict):
+                  for key in set(before) | set(after):
+                      yield from diff(before.get(key, '<absent>'), after.get(key, '<absent>'), prefix + (key,))
+              elif before != after:
+                  yield '.'.join(prefix)
+
+
+          board, overlay = Path('UniXNU-uke/board.toml'), Path('UniXNU-uke/docs/qemu-board-overlay.toml')
+          text = board.read_text()
+          lines = text.splitlines(keepends=True)
+          before = tomllib.loads(text)
+          document = tomllib.loads(overlay.read_text())
+
+          sets = []
+          for parts, key, value in leaves(document):
+              if not parts or ('.'.join(parts), key) in SKIP:
+                  continue
+              set_value(lines, '.'.join(parts), key, value)
+              sets.append((parts, key))
+          for (section, key), expected in DELETE.items():
+              delete_key(lines, section, key, expected)
+          for prefix, expected in SECTIONS.items():
+              delete_sections(lines, prefix, expected)
+          for name in EMPTY:
+              drop_empty(lines, name)
+
+          result = ''.join(lines)
+          after = tomllib.loads(result)
+          board.write_text(result)
+
+          for parts, key in sets:  # every SET value landed
+              node = after
+              for part in parts:
+                  node = node[part]
+              original = document
+              for part in parts:
+                  original = original[part]
+              assert node[key] == original[key], (parts, key)
+          for section, key in DELETE:  # every DELETE key is gone
+              node = after
+              for part in section.split('.'):
+                  node = node.get(part, {})
+              assert key not in node, (section, key)
+          for prefix in SECTIONS:  # every DELETE section is gone
+              assert not any(name == prefix or name.startswith(prefix + '.')
+                             for name, _, _ in sections(result.splitlines(keepends=True))), prefix
+          expected = {'.'.join(parts) + '.' + key for parts, key in sets}
+          expected |= {section + '.' + key for section, key in DELETE}
+          unexpected = [changed for changed in set(diff(before, after)) if changed not in expected
+                        and not any(changed == p or changed.startswith(p + '.') or p.startswith(changed + '.')
+                                    for p in (*SECTIONS, *EMPTY))]
+          assert not unexpected, f'unexpected board changes: {unexpected}'
+          print(f'QEMU board overlay applied: {len(sets)} sets, {len(DELETE)} deletes, {sum(SECTIONS.values())} sections')
+          PY
+          exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
           perl -pi -e 's/^root_policies.*\n//' UniXNU-uke/board.toml
