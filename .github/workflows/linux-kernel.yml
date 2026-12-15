@@ -148,7 +148,9 @@ jobs:
           # the join 1006 B; trim the two no-op diagnostics as the Mac January
           # workflow does -> 987 B (both verified locally from board.toml).
           perl -pi -e 's/^\s*"diag=0",\n//; s/^\s*"gpu-trace=0",\n//' UniXNU-uke/board.toml
-          ! grep -qE '^\s*"(diag|gpu-trace)=0",' UniXNU-uke/board.toml
+          if grep -qE '^\s*"(diag|gpu-trace)=0",' UniXNU-uke/board.toml; then
+            echo "::error::diag/gpu-trace tokens remain after trim"; exit 1
+          fi
           perl -pi -e 's/^\s*"component:ShengUfs",\n//; s/"ShengUfs", //' UniXNU-uke/board.toml
           for cfg in UniXNU-uke/configs/*_defconfig; do
             [ -f "$cfg" ] || continue
@@ -432,7 +434,8 @@ jobs:
           assert board['payload']['kernel_args'].count('native-ufs-allow-unverified=1') == 1, "userland requires exactly one native-ufs-allow-unverified=1"
           joined = ' '.join(board['payload']['kernel_args'])
           assert len(joined) <= 1000, f"kernel_args join {len(joined)} B exceeds the 1000 B payload cap"
-          print(f"kernel_args join {len(joined)} B <= 1000")
+          assert len(joined) == 987, f"kernel_args join {len(joined)} B != expected 987 B (partial trim?)"
+          print(f"kernel_args join {len(joined)} B <= 1000 (exactly 987 as expected)")
           print(f"board overrides OK: userdata {total} B, root_policies/native-source-storage stripped, native-ufs-root kept, native-ufs-allow-unverified=1 added")
           PY
 
