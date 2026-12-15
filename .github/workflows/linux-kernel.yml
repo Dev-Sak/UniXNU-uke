@@ -883,6 +883,54 @@ jobs:
           test "$ec" = "0"
           df -h "$GITHUB_WORKSPACE" / || df -h
 
+      - name: Post-bind assert (seed UUID == .config == kernel.macho literal)
+        working-directory: UniXNU
+        # Chair bound-UUID proof path: the UUID is a live NUL-terminated C
+        # string literal in __TEXT,__cstring of kern_exec.o handed to
+        # native_ram_block_volume_seed as const char*, and survives
+        # ld64/prelink/strip at BUILD_LTO=0 -- so it must appear in the
+        # kernel.macho bytes once the kernel is built with the bound .config.
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          FULLWORK="out/uke/$OSSEG/$STEM"
+          cfg="$FULLWORK/.config"
+          macho="$FULLWORK/kernel/kernel.macho"
+          seed="build/owner-data-fixture/owner-data-80.dbr"
+          if ! grep -q '^CONFIG_XNU_OWNER_DATA_MOUNT=y' "$cfg" 2>/dev/null; then
+            echo "OWNER_DATA_MOUNT off: bind assert skipped"; exit 0
+          fi
+          if [ ! -f "$seed" ]; then
+            echo "::warning::seed absent: bind assert skipped (build ran without --data-ramdisk)"; exit 0
+          fi
+          test -f "$macho"
+          CFG_TEXT="$cfg" MACHO="$macho" SEED="$seed" python3 - <<'PY'
+          import os, re, sys, uuid, hashlib
+          from pathlib import Path
+          sys.path.insert(0, 'drivers/DarwinBoot/Test')
+          import packed_ramdisk
+          seed = Path(os.environ['SEED'])
+          _, extents = packed_ramdisk.regions(seed.read_bytes())
+          ids = set()
+          for _, data in extents:
+              for at in range(0, len(data), 4096):
+                  block = data[at:at + 4096]
+                  if block[32:36] == b'APSB':
+                      ids.add(str(uuid.UUID(bytes=bytes(block[240:256]))).upper())
+          assert len(ids) == 1, f'require exactly one APSB volume UUID, got {ids}'
+          seed_uuid = ids.pop()
+          cfg = Path(os.environ['CFG_TEXT']).read_text()
+          m = re.search(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID="([^"]+)"', cfg, re.M)
+          assert m, 'no CONFIG_XNU_OWNER_DATA_VOLUME_UUID in post-bind .config'
+          cfg_uuid = m.group(1).upper()
+          assert cfg_uuid == seed_uuid, f'seed UUID {seed_uuid} != .config UUID {cfg_uuid} -- bind_seed did not run'
+          macho = Path(os.environ['MACHO'])
+          raw = macho.read_bytes()
+          hits = raw.count(seed_uuid.encode())
+          assert hits >= 1, f'seed UUID {seed_uuid} not embedded in {macho} ({hits} hits) -- kernel not built with the bound .config UUID'
+          print(f'kernel.macho embeds seed UUID {seed_uuid}: {hits} hit(s); sha256 {hashlib.sha256(raw).hexdigest()}')
+          PY
+
       - name: Record the result (local only, no artifact upload)
         if: always()
         working-directory: UniXNU
@@ -934,8 +982,22 @@ jobs:
           mkdir -p preserved
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.macho" preserved/kernel.macho
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.json" preserved/kernel.json
-          ( cd preserved && sha256sum kernel.macho kernel.json > SHA256SUMS && cat SHA256SUMS )
-          git add preserved/kernel.macho preserved/kernel.json preserved/SHA256SUMS
+          # Provenance so local assembly can pair the exact seed (chair):
+          if [ -f "$GITHUB_WORKSPACE/$FULLWORK/tree/build/xnu/owner-data-volume.h" ]; then
+            cp "$GITHUB_WORKSPACE/$FULLWORK/tree/build/xnu/owner-data-volume.h" preserved/owner-data-volume.h
+          fi
+          grep '^CONFIG_XNU_OWNER_DATA_VOLUME_UUID' "$GITHUB_WORKSPACE/$FULLWORK/.config" > preserved/owner-data-volume.config.txt || true
+          # Seed .dbr (Apple-derived, 1.1 MiB): deliver ONLY when the target
+          # repository is actually private -- it reports public today.
+          vis=$(GH_TOKEN="$GH_PAT_PRIVATE" gh api repos/Dev-Sak/unixnu-uke-private --jq .private 2>/dev/null || echo unknown)
+          echo "target repo private=$vis"
+          if [ "$vis" = "true" ] && [ -f "$GITHUB_WORKSPACE/UniXNU/build/owner-data-fixture/owner-data-80.dbr" ]; then
+            cp "$GITHUB_WORKSPACE/UniXNU/build/owner-data-fixture/owner-data-80.dbr" preserved/owner-data-80.dbr
+          else
+            echo "::warning::seed .dbr NOT delivered (target repo private=$vis); provenance files still pushed"
+          fi
+          ( cd preserved && sha256sum kernel.macho kernel.json owner-data-volume.h owner-data-volume.config.txt $( [ -f owner-data-80.dbr ] && echo owner-data-80.dbr ) > SHA256SUMS && cat SHA256SUMS )
+          git add preserved/
           git commit -m "uke userland kernel (linux-kernel attempt, run $GITHUB_RUN_ID, sha256 $SHA)"
           git push origin HEAD:linux-kernel-attempt || git push --force origin HEAD:linux-kernel-attempt
           echo "pushed Dev-Sak/unixnu-uke-private branch linux-kernel-attempt preserved/kernel.macho sha256=$SHA"
