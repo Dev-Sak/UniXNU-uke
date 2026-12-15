@@ -770,7 +770,31 @@ jobs:
           tc = os.environ.get('UNIXNU_TOOLCHAIN', '/opt/unixnu-linux')
           if not Path(command[0]).exists():
               command[0] = str(Path(tc) / 'llvm/bin/clang++')
-          subprocess.run(command, cwd=record['directory'], check=True, timeout=300)
+          def run_compile(cmd):
+              result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True, timeout=300)
+              return result
+
+          crash_text = ''
+          result = run_compile(command)
+          attempt = 1
+          if result.returncode:
+              output = (result.stderr or '') + (result.stdout or '')
+              crash_text = '\n'.join(output.splitlines()[:40])
+              print(f'attempt 1 failed rc={result.returncode}; first 40 lines of output:')
+              print(crash_text)
+              if 'failed due to signal' in output:
+                  # Assertions-build crashes are often optimizer/sanitizer
+                  # interactions; -O1 keeps the code valid (last-wins).
+                  simplified = command + ['-O1', '-fno-sanitize=signed-integer-overflow', '-fno-sanitize-minimal-runtime']
+                  print('compiler crash detected; retrying ONCE with simplified flags')
+                  result = run_compile(simplified)
+                  attempt = 2
+                  if result.returncode:
+                      print('attempt 2 also failed rc=', result.returncode)
+                      print('\n'.join(((result.stderr or '') + (result.stdout or '')).splitlines()[:40]))
+          print(f'NativeUfs compile {"OK" if result.returncode == 0 else "FAILED"} on attempt {attempt}')
+          if result.returncode:
+              raise SystemExit(f'NativeUfs compile failed rc {result.returncode}')
           archive = OUT / 'libShengUfs.a'; archive.unlink(missing_ok=True)
           ar = Path(tc) / 'CommandLineTools/usr/bin/ar'
           if not ar.exists(): ar = Path(tc) / 'llvm/bin/llvm-ar'
