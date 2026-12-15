@@ -674,6 +674,19 @@ jobs:
           perl -pi -e 's/"version": "OS3\.0\.306\.0\.WOZCNXM",/"version": "BTFW.MOSELLE.1.2.0-00268.2-PATCHZ-1.76686.23 (our unit OS2.0.201; package manifest was OS3.0.306)",/' UniXNU-uke/firmware/bluetooth/manifest.json
           grep -q 'BTFW.MOSELLE' UniXNU-uke/firmware/bluetooth/manifest.json
           echo "BT source unskip + bounded wait + manifest pins reconciled"
+          # HID silent fallback (chair): when the board selects ShengHidInput the
+          # stub-only branch must fail loudly instead of linking weak stubs.
+          n4=$(grep -c "compile_c(ROOT / 'kits/uke/HidInputStubs.c'" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)
+          test "$n4" = "1" || { echo "::error::HID stubs anchor pre-count $n4 != 1"; exit 1; }
+          perl -0pi -e "s/(    compile_c\\(ROOT \\/ 'kits\\/uke\\/HidInputStubs\\.c')/    require(HID_SOURCE, 'ShengHidInput selected but build\\/sheng-hid-input objects are missing')\n\$1/" UniXNU-uke/scripts/build-native-legacy-display-27.py
+          test "$(grep -c "ShengHidInput selected but build" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)" = "1" || { echo "::error::HID require patch did not apply"; exit 1; }
+          # TM pin provenance (chair): proprietary-files.txt:11 pins
+          # 12ce2693... for the TM blob but our unit's ODM file hashes
+          # 0e68bebf... (harvested twice via root shell) - reconcile the
+          # runner copy to this unit; TOUCH-PORT.md:37 needs the same note
+          # from the owner (doc left untouched here).
+          perl -pi -e 's/12ce2693b965a35e3469984fd95afebb4c0a740ca908159b0a5e6bdad5968619/0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8/g' UniXNU-uke/proprietary-files.txt
+          grep -q 'novatek_nt36532_o82_fw_tm.bin|0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8' UniXNU-uke/proprietary-files.txt
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -727,7 +740,7 @@ jobs:
           PY
 
       - name: Stage touch TM firmware (chunked secrets, if present)
-        # Panel is TM (GPIO26 strap, blob sha256 0e68bebf...49d8, 245760 B).
+        # Panel variant fixed at build time via the csot filename (TM bytes), blob sha256 0e68bebf...49d8, 245760 B).
         # build-native-legacy-display-27.py re-runs gen-touch-firmware.py
         # --compress with NO arg during its archive, using the DEFAULT csot
         # filename -- so the TM bytes must sit at BOTH filenames in
@@ -747,6 +760,7 @@ jobs:
           { printf '%s' "$UKE_TOUCH_B64_0"; printf '%s' "${UKE_TOUCH_B64_1:-}"; printf '%s' "${UKE_TOUCH_B64_2:-}"; } \
             | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware/novatek
           tm=UniXNU-uke/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin
+          [ -f "$tm" ] || mv UniXNU-uke/.cache/firmware/novatek/novatek_tm.bin "$tm"
           test "$(sha256sum "$tm" | awk '{print $1}')" = "0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8"
           cp "$tm" UniXNU-uke/.cache/firmware/novatek/novatek_nt36532_o82_fw_csot.bin
           ls -l UniXNU-uke/.cache/firmware/novatek/
@@ -928,7 +942,7 @@ jobs:
           if not p.exists():
               p.write_text(json.dumps({'runtime_metadata_checkpoint_sha256': '3044c2beff552911605994c0dc7aa73182066cbb5aed0b396999ceeb5a96da2b'}) + '\n')
           PY
-          # Panel is TM (GPIO26 strap), gen-touch DEFAULT is the CSOT blob:
+          # Panel variant fixed at build time via the csot filename, gen-touch DEFAULT is the CSOT blob:
           # pass the TM blob explicitly (absent blob -> empty touch object).
           # The display archive re-runs gen-touch --compress with no arg, so
           # also ensure the TM bytes sit at the csot filename in this tree's
@@ -1164,6 +1178,22 @@ jobs:
           cat /tmp/undefined-userland.txt || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
+          # Touch-firmware provenance (chair): the stand-in kernel 56a76fe2
+          # embeds NO touch firmware; a real TM build logs the touch object.
+          if [ -f "$FULLWORK/kernel/kernel.macho" ]; then
+            ksha=$(sha256sum "$FULLWORK/kernel/kernel.macho" | awk '{print $1}')
+            case "$ksha" in
+              56a76fe2*) echo "::error::kernel sha $ksha is the stand-in (no embedded touch firmware)"; exit 1 ;;
+            esac
+            echo "kernel sha256 $ksha (not the 56a76fe2 stand-in)"
+          fi
+          touchline=$(grep -h "touch firmware object:" "$FULLWORK/logs/"*.log 2>/dev/null | tail -1 || true)
+          if [ -n "$touchline" ]; then
+            echo "$touchline"
+            echo "$touchline" | grep -q "sha256 0e68bebf" || { echo "::error::touch firmware object is not the TM blob"; exit 1; }
+          else
+            echo "::warning::no 'touch firmware object:' line in $FULLWORK/logs"
+          fi
           test "$ec" = "0"
           df -h "$GITHUB_WORKSPACE" / || df -h
 
