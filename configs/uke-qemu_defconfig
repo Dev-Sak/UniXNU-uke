@@ -31,7 +31,9 @@ CONFIG_XNU_DT_PANIC_REGION=y
 CONFIG_XNU_ZONE_PGZ_ALIGNMENT_PROBE=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y
 CONFIG_XNU_NATIVE_PAN=y
-CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+# First QEMU milestone: reach launchd on serial; the legacy display builder is
+# not in the QEMU archive list.
+# CONFIG_XNU_NATIVE_LEGACY_DISPLAY is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set
 
 # QEMU virtio-mmio transports (modern, force-legacy=false on the QEMU side).

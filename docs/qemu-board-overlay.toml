@@ -30,7 +30,8 @@ soc_source = "qemu-virt"
 # so provision the source instead of dropping the key.
 os_profile = "ipados-27.0.1-24A446"
 description = "QEMU virt (cortex-a710, GICv3, ramfb)"
-kit = "qemu"
+# kit stays "uke": tree.py links the device package at tree/kits/<kit> and every device
+# source access uses ROOT/'kits/uke'; a qemu kit name breaks the display/board stems.
 
 # Hardware components of the uke board are replaced by the QEMU set. The
 # GPU/UFS/HID/Wi-Fi/PMGR components and Sm7675Platform are not selected.
@@ -58,7 +59,10 @@ archives = [
   "component:VirtioMmioBlock",
   "component:VirtioMmioConsole",
   "component:RamBlock",
-  "build-native-legacy-display-27.py",
+  # "build-native-legacy-display-27.py" is intentionally absent for the first QEMU
+  # milestone (reach launchd on the serial console): it requires QcaBluetooth,
+  # Ath12kWifi, Sm7675Platform remoteproc, PEN, QcomDwc3, Iris, touch and kit stems.
+  # A minimal QEMU display comes later (with CONFIG_XNU_NATIVE_LEGACY_DISPLAY).
 ]
 # DELETE [kernel.embedded_components] (board.toml:89-91): the uke board embeds
 # NativeFocusPenPro/QcomIris in build-native-legacy-display-27.py; neither
@@ -75,6 +79,9 @@ loader = "driver"
 title = "QEMU armvirt: iPadOS 27 userland"
 # QEMU virt RAM starts at 1 GiB; -m 3072 gives one contiguous 3 GiB node.
 dram_base = "0x40000000"
+# TODO(payload/QEMU): 0xc0000000 here vs uke.dts memory=0x80000000 - devicetree.py:309-310
+# rejects the mismatch. For a future QEMU payload provide a curated QEMU dts (or patch the
+# board copy); do NOT just drop dram_size.
 dram_size = "0xc0000000"
 # Built by make-root-policies.py from the two local APFS windows (RUN-STEPS.md).
 root_policies = "{tree}/build/root-policies.bin"

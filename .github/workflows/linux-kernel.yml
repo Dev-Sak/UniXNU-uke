@@ -1105,12 +1105,12 @@ jobs:
           # locked commit -> resolve dies. Pre-seed deps/freebsd at the
           # locked commit first; resolve() then accepts the existing dir.
           ATH="$BOOTWORK/tree/drivers/Ath12kWifi"
-          if [ ! -d "$ATH/deps/freebsd/.git" ]; then
+          if [ -d "$ATH" ] && [ ! -d "$ATH/deps/freebsd/.git" ]; then
             git clone -q --depth 1 --filter=blob:none --sparse https://github.com/freebsd/freebsd-src.git "$ATH/deps/freebsd"
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          python3 "$ATH/tools/fetch-sources.py"
+          if [ -d "$ATH" ]; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi absent in this tree: skipping fetch-sources"; fi
           # fs19xx pin lookup reads ROOT(tree)/proprietary-files.txt, which
           # tree assembly deliberately does not copy into trees (chair macOS
           # attempt-11: FileNotFoundError at display build :592). Copy it in.
@@ -1230,12 +1230,12 @@ jobs:
           # Ath12kWifi locked deps + freebsd pre-seed (see Bootstrap step;
           # module dir is shared via symlink, guard makes this idempotent).
           ATH="$workspace/drivers/Ath12kWifi"
-          if [ ! -d "$ATH/deps/freebsd/.git" ]; then
+          if [ -d "$ATH" ] && [ ! -d "$ATH/deps/freebsd/.git" ]; then
             git clone -q --depth 1 --filter=blob:none --sparse https://github.com/freebsd/freebsd-src.git "$ATH/deps/freebsd"
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          python3 "$ATH/tools/fetch-sources.py"
+          if [ -d "$ATH" ]; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi absent in this tree: skipping fetch-sources"; fi
           # proprietary-files.txt into this tree for the fs19xx pin lookup
           # (tree assembly does not copy it; see Bootstrap step note).
           test -f "$workspace/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$workspace/proprietary-files.txt"
