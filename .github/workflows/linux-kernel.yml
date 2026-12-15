@@ -1,0 +1,297 @@
+name: linux-kernel-attempt
+
+# TEST ONLY: does the uke XNU kernel build on a FREE public Linux runner
+# (ubuntu-latest in this public fork), bypassing exhausted private macOS
+# minutes? Mirrors the macOS `full` job in build-kernel.yml (bootstrap pass +
+# prelinked candidates, display-ABI seed, staged inputs, then the userland
+# kernel), adapted for Linux:
+#   * toolchain from core scripts/linux/setup-toolchain.py (builds patched
+#     clang from source under /opt/unixnu-linux, plus cctools/mig/iig/lzfse);
+#   * defconfig uke-userland_defconfig;
+#   * peer bring-up board overrides (see Bring-up overrides step);
+#   * NO --data-ramdisk / payload / seed steps: those need macOS image tools
+#     and are out of scope for this kernel-build test.
+# On success ONLY, kernel.macho + kernel.json are pushed to branch
+# `linux-kernel-attempt` of Dev-Sak/unixnu-uke-private using the
+# GH_PAT_PRIVATE repo secret (this fork). No kernel artifact is uploaded
+# from this public workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Device defconfig to build (Linux test: uke-userland_defconfig)'
+        required: true
+        default: 'uke-userland_defconfig'
+        type: choice
+        options:
+          - uke-userland_defconfig
+
+concurrency:
+  group: linux-kernel-attempt-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UNIXNU_TOOLCHAIN: /opt/unixnu-linux
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      DEFCONFIG_NAME: uke-userland_defconfig
+
+    steps:
+      - name: Check out the device repository (this fork)
+        uses: actions/checkout@v4
+        with:
+          repository: Dev-Sak/UniXNU-uke
+          ref: main
+          path: UniXNU-uke
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: main
+          path: UniXNU
+
+      - name: Record the UniXNU revision
+        id: base
+        working-directory: UniXNU
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Report the runner
+        run: |
+          uname -a
+          nproc; free -h; df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
+          python3 --version; git --version
+          echo "core sha recorded in previous step"
+
+      - name: Free disk space for the LLVM build
+        run: |
+          df -h "$GITHUB_WORKSPACE" / || df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost \
+                     "${ANDROID_HOME:-/nonexistent}" "${ANDROID_SDK_ROOT:-/nonexistent}" \
+                     /usr/local/lib/android 2>/dev/null || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Setup Linux toolchain (scripts/linux/setup-toolchain.py)
+        working-directory: UniXNU
+        # Builds patched clang (llvm-xnu-builtin-type) from source into
+        # $UNIXNU_TOOLCHAIN, plus cctools-port ld64, mig, iig, lzfse and the
+        # /usr/bin shims xnu's makefiles call. Needs root for apt + /usr/bin.
+        # Disk risk is known (LLVM build tree is several GB, deleted after):
+        # report df around it and let any disk-full failure surface verbatim.
+        run: |
+          df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
+          sudo env DEBIAN_FRONTEND=noninteractive TMPDIR=/var/tmp UNIXNU_TOOLCHAIN="$UNIXNU_TOOLCHAIN" \
+            python3 scripts/linux/setup-toolchain.py "$UNIXNU_TOOLCHAIN" -j "$(nproc)"
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" --version
+          test -x /usr/bin/xcrun
+          /usr/bin/xcrun -find clang
+          test -x "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/libexec/migcom"
+          df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
+
+      - name: Fetch the Apple references
+        working-directory: UniXNU
+        run: |
+          ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread \
+                          corecrypto-2023 IOStorageFamily -D ../UniXNU-uke
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Fetch the target IPSW members
+        working-directory: UniXNU
+        run: ./unixnu ipsw fetch -D ../UniXNU-uke
+
+      - name: Bring-up overrides (peer board.toml runner overrides)
+        # Peer bring-up overrides, mirrored from the proven macOS January
+        # sequence (kernel-relevant parts only):
+        #   * last_lba -> 0x1d497fa (128 GiB tablet userdata window,
+        #     113657229312 B with board first_lba/lba_bytes);
+        #   * strip root_policies + native-source-storage=1 AS A PAIR
+        #     (keeping the arg without the bundle panics; userland root is
+        #     native-ufs-root, kept below);
+        #   * strip component:ShengUfs / "ShengUfs" (source-storage
+        #     component) from the archives/include lists;
+        #   * strip CONFIG_XNU_SOURCE_STORAGE=y over configs/*_defconfig;
+        #   * ADD native-ufs-allow-unverified=1 after native-ufs-root=1
+        #     (required for userland unverified root publication).
+        env:
+          DEFCONFIG_NAME: ${{ inputs.defconfig || 'uke-userland_defconfig' }}
+        run: |
+          perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
+          perl -pi -e 's/^root_policies.*\n//' UniXNU-uke/board.toml
+          perl -pi -e 's/^[[:space:]]*"native-source-storage=1",\n//' UniXNU-uke/board.toml
+          perl -pi -e 's/^([[:space:]]*"native-ufs-root=1",\n)/$1  "native-ufs-allow-unverified=1",\n/' UniXNU-uke/board.toml
+          test "$(grep -c '"native-ufs-allow-unverified=1"' UniXNU-uke/board.toml)" = "1" || { echo "::error::native-ufs-allow-unverified=1 must appear exactly once in board.toml kernel_args for userland"; exit 1; }
+          perl -pi -e 's/^\s*"component:ShengUfs",\n//; s/"ShengUfs", //' UniXNU-uke/board.toml
+          for cfg in UniXNU-uke/configs/*_defconfig; do
+            [ -f "$cfg" ] || continue
+            perl -pi -e 's/^CONFIG_XNU_SOURCE_STORAGE=y/# CONFIG_XNU_SOURCE_STORAGE is not set/' "$cfg"
+          done
+          if grep -q '"component:ShengUfs"' UniXNU-uke/board.toml; then
+            echo "::error::component:ShengUfs still present in board.toml"; exit 1
+          fi
+          if grep -q '^CONFIG_XNU_SOURCE_STORAGE=y' UniXNU-uke/configs/*_defconfig; then
+            echo "::error::CONFIG_XNU_SOURCE_STORAGE=y still present in defconfigs"; exit 1
+          fi
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          board = tomllib.loads(Path('UniXNU-uke/board.toml').read_text())
+          u = board['userdata']
+          assert u['last_lba'] == 0x1d497fa, u
+          total = (u['last_lba'] - u['first_lba'] + 1) * u['lba_bytes']
+          assert total == 113657229312, total
+          assert 'root_policies' not in board['payload'], board['payload'].keys()
+          assert 'native-source-storage=1' not in board['payload']['kernel_args'], "native-source-storage=1 must be stripped for bring-up (pair)"
+          assert 'native-ufs-root=1' in board['payload']['kernel_args'], "native-ufs-root=1 must be kept"
+          assert board['payload']['kernel_args'].count('native-ufs-allow-unverified=1') == 1, "userland requires exactly one native-ufs-allow-unverified=1"
+          print(f"board overrides OK: userdata {total} B, root_policies/native-source-storage stripped, native-ufs-root kept, native-ufs-allow-unverified=1 added")
+          PY
+
+      - name: Bootstrap kernel and prelinked candidate
+        working-directory: UniXNU
+        # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
+        # compile records and the prelinked candidate the archive builders
+        # (run via CONFIG_XNU_BUILD_ARCHIVES in the userland pass) need.
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          BOOTWORK="out/uke/$OSSEG/bootstrap"
+          FULLWORK="out/uke/$OSSEG/$STEM"
+          ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke
+          ./unixnu build kernel -D ../UniXNU-uke
+          test -f "$BOOTWORK/kernel/kernel.macho"
+          test -f "$BOOTWORK/kernel/kernel.json"
+          mkdir -p "$FULLWORK/tree/build/native-prelink"
+          cp "$BOOTWORK/kernel/kernel.macho" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.macho"
+          cp "$BOOTWORK/kernel/kernel.json" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.json"
+          cp "$BOOTWORK/kernel/kernel.macho" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.macho"
+          cp "$BOOTWORK/kernel/kernel.json" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json"
+          rm -f "$BOOTWORK/kernel/kernel.macho" "$BOOTWORK/kernel/kernel.json"
+          ls -l "$FULLWORK/tree/build/native-prelink/"
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Seed the display ABI observation cache
+        working-directory: UniXNU
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          WORKTREE="out/uke/$OSSEG/$STEM/tree"
+          mkdir -p "$WORKTREE/build/display-analysis"
+          WORKTREE="$WORKTREE" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path(os.environ['WORKTREE']) / 'build/display-analysis/mobile-graphics-legacy-abi.json'
+          if not p.exists():
+              p.write_text(json.dumps({'runtime_metadata_checkpoint_sha256': '3044c2beff552911605994c0dc7aa73182066cbb5aed0b396999ceeb5a96da2b'}) + '\n')
+          PY
+
+      - name: Stage the inputs the board archive list reads
+        working-directory: UniXNU
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          workspace="out/uke/$OSSEG/$STEM/tree"
+          BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
+          ( cd "$workspace" && python3 scripts/gen-touch-firmware.py )
+          mkdir -p "$workspace/.cache/firmware/kernelcache.macho"
+          source="out/ipsw/$BUILDSEG/kernelcache.decompressed"
+          test -f "$source"
+          echo "kernelcache (pinned): $source"
+          cp "$source" "$workspace/.cache/firmware/kernelcache.macho/kernelcache.release.ipad7.decompressed"
+
+      - name: Report the Adreno 732 inputs
+        working-directory: UniXNU-uke
+        run: |
+          mkdir -p ../artifacts
+          python3 scripts/check-uke-gpu.py --json ../artifacts/gpu-report.json || true
+          if [ -d .cache/firmware/uke-gpu ]; then
+            python3 scripts/check-uke-gpu.py --firmware-dir .cache/firmware/uke-gpu
+          else
+            echo 'uke GPU firmware absent: the GPU archive keeps weak empty firmware and the GMU refuses at runtime'
+          fi
+
+      - name: Build and prelink the userland kernel
+        working-directory: UniXNU
+        # CONFIG_XNU_BUILD_ARCHIVES in uke-userland_defconfig runs the board
+        # archive list before the final link. Kernel-only invocation: no
+        # --data-ramdisk (seed binding needs the macOS-built Data seed,
+        # out of scope for this Linux kernel-build test).
+        run: |
+          ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
+          ./unixnu status
+          ./unixnu build kernel -D ../UniXNU-uke
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Record the result (local only, no artifact upload)
+        if: always()
+        working-directory: UniXNU
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          FULLWORK="out/uke/$OSSEG/$STEM"
+          mkdir -p ../artifacts
+          if [ -f "$FULLWORK/kernel/kernel.macho" ]; then
+            cp "$FULLWORK/kernel/kernel.macho" ../artifacts/
+            cp "$FULLWORK/kernel/kernel.json" ../artifacts/ 2>/dev/null || true
+            sha256sum "$FULLWORK/kernel/kernel.macho" | tee ../artifacts/kernel.macho.sha256
+          else
+            echo "kernel.macho was not produced" | tee ../artifacts/MISSING.txt
+          fi
+          cp -r "$FULLWORK/logs" ../artifacts/logs 2>/dev/null || true
+          for report in build/native-aes/bindings.json build/storage-abi/headers.json \
+                        build/native-ufs/bindings.json build/native-ufs/compile.log \
+                        build/native-legacy-display/build-report.json; do
+            if [ -f "$FULLWORK/tree/$report" ]; then
+              mkdir -p "../artifacts/$(dirname "$report")"
+              cp "$FULLWORK/tree/$report" "../artifacts/$report"
+            fi
+          done
+          ls -l ../artifacts || true
+          df -h "$GITHUB_WORKSPACE" / || true
+
+      - name: Push kernel to private repo branch (success only)
+        if: success()
+        env:
+          GH_PAT_PRIVATE: ${{ secrets.GH_PAT_PRIVATE }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_PAT_PRIVATE:-}" || { echo "::error::repo secret GH_PAT_PRIVATE is empty on this fork"; exit 1; }
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          FULLWORK="UniXNU/out/uke/$OSSEG/$STEM"
+          test -f "$FULLWORK/kernel/kernel.macho"
+          test -f "$FULLWORK/kernel/kernel.json"
+          SHA=$(sha256sum "$FULLWORK/kernel/kernel.macho" | awk '{print $1}')
+          echo "kernel.macho sha256: $SHA"
+          DEST="$RUNNER_TEMP/private-push"
+          rm -rf "$DEST"
+          git clone --depth 1 --branch main "https://x-access-token:${GH_PAT_PRIVATE}@github.com/Dev-Sak/unixnu-uke-private.git" "$DEST"
+          cd "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b linux-kernel-attempt
+          mkdir -p preserved
+          cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.macho" preserved/kernel.macho
+          cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.json" preserved/kernel.json
+          ( cd preserved && sha256sum kernel.macho kernel.json > SHA256SUMS && cat SHA256SUMS )
+          git add preserved/kernel.macho preserved/kernel.json preserved/SHA256SUMS
+          git commit -m "uke userland kernel (linux-kernel attempt, run $GITHUB_RUN_ID, sha256 $SHA)"
+          git push origin HEAD:linux-kernel-attempt || git push --force origin HEAD:linux-kernel-attempt
+          echo "pushed Dev-Sak/unixnu-uke-private branch linux-kernel-attempt preserved/kernel.macho sha256=$SHA"
+
+      - name: Note (no public artifact)
+        if: always()
+        run: echo "linux-kernel attempt finished; kernel binaries are never uploaded as public artifacts from this workflow (private-repo branch push only, on success)."
