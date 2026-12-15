@@ -1471,6 +1471,8 @@ jobs:
           ec=$?
           set -e
           echo "bootstrap build kernel exit=$ec"
+          if [ "$ec" != "0" ]; then
+          set +e
           # The internal pass1 (records/headers) logs to kernel-bootstrap.log,
           # not kernel.log; surface it when pass1 fails early.
           echo "--- logs dir ---"
@@ -1525,12 +1527,14 @@ jobs:
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
-          test "$ec" = "0"
           echo "--- nm audit: strong definition counts ---"
           for sym in _native_ufs_dpu_map _native_ufs_part_find _uke_bt_firmware_read _uke_gunyah_wdt_sleep_tick _native_ufs_root_failure _native_ufs_log_write _native_verified_block_root_authorized; do
             n=$(find "$BOOTWORK/tree/build" -name '*.a' | while read -r a; do "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -E " T $sym\$"; done | wc -l)
             echo "$sym strong-def count=$n"
           done
+          set -e
+          fi
+          test "$ec" = "0"
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
           mkdir -p "$FULLWORK/tree/build/native-prelink"
