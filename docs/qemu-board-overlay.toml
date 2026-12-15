@@ -54,6 +54,7 @@ archives = [
   "component:ArmDTPlatform",
   "component:ArmCpu",
   "build-libpthread-kernel.py",
+  "build-mockfs-fixture.py",
   "component:AppleKeyStoreState",
   "component:SoftwareAES",
   "component:VirtioMmioBlock",

@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     env:
-      DEFCONFIG_NAME: uke-userland_defconfig
+      DEFCONFIG_NAME: ${{ inputs.defconfig || 'uke-userland_defconfig' }}
 
     steps:
       - name: Check out the device repository (this fork)
@@ -212,6 +212,27 @@ jobs:
           print('display builder tolerant [video] read applied')
           PY
           python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after [video] patch"; exit 1; }
+          # timerTicks is a static inline FUNCTION (NativeUfs.cpp:2250,
+          # uint64_t timerTicks(void)), defined inside the
+          # #if NATIVE_VERIFIED_BLOCK region but used at :2631 in the
+          # unguarded read path. Relocate its single definition ABOVE that
+          # guard (an extern variable declaration would be type-wrong).
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp')
+          lines = p.read_text().splitlines(keepends=True)
+          definition = 'static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\\n\\tmrs %0, cntpct_el0" : "=r" (v)); return v;}\n'
+          hits = [i for i, l in enumerate(lines) if l == definition]
+          assert len(hits) == 1, len(hits)
+          index = hits[0]
+          guard = next(j for j in range(index - 1, -1, -1)
+                       if lines[j] == '#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n')
+          del lines[index]
+          lines.insert(guard, definition)
+          p.write_text(''.join(lines))
+          print(f'timerTicks relocated above guard (was line {index + 1}, guard {guard + 1})')
+          PY
+          test "$(grep -c 'static inline uint64_t timerTicks' UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp)" = "1"
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           python3 - <<'PY'
           import re, tomllib
@@ -224,6 +245,7 @@ jobs:
               ('kernel.embedded_components', 'NativeFocusPenPro'): 1,
               ('kernel.embedded_components', 'QcomIris'): 1,
               ('payload', 'ssc_assets'): 1,
+              ('payload', 'root_policies'): 1,
               ('payload', 'ssc_assets_sha256'): 1,
               ('payload.adt', 'owned_memory_size'): 1,
               ('payload.adt', 'owned_memory_excluded_ranges'): 1,
@@ -431,8 +453,6 @@ jobs:
           # off, but OWNER_CACHE_MOUNT/STARTUP and OWNER_DATA_MOUNT run under
           # XNU_BRINGUP_OWNER_CACHE.
           cp UniXNU-uke/scripts/ci-check-loaded-archive-dups.py UniXNU-uke/scripts/check-loaded-archive-dups.py
-          cp UniXNU-uke/scripts/check-loaded-archive-dups.py UniXNU/scripts/check-loaded-archive-dups.py
-          test -f UniXNU/scripts/check-loaded-archive-dups.py
           # OWNER gates exempt under BRINGUP_OWNER_CACHE + kern_exec flag +
           # DATA stamp identity + prelinked OSKext -U (crypto pair, userland):
           python3 - <<'PY'
@@ -486,7 +506,11 @@ jobs:
           int sheng_boot_watchdog_policy(void *process, uint64_t scratch) { (void)process; (void)scratch; return 0; }
           EOF
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
-          tail -2 UniXNU-uke/configs/uke-qemu_defconfig
+          # The bootstrap main link needs the same force-load gate open
+          # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
+          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
+          tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
@@ -1195,12 +1219,12 @@ jobs:
           # locked commit -> resolve dies. Pre-seed deps/freebsd at the
           # locked commit first; resolve() then accepts the existing dir.
           ATH="$BOOTWORK/tree/drivers/Ath12kWifi"
-          if [ -d "$ATH" ] && [ ! -d "$ATH/deps/freebsd/.git" ]; then
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml && [ ! -d "$ATH/deps/freebsd/.git" ]; then
             git clone -q --depth 1 --filter=blob:none --sparse https://github.com/freebsd/freebsd-src.git "$ATH/deps/freebsd"
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          if [ -d "$ATH" ]; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi absent in this tree: skipping fetch-sources"; fi
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi not selected: skipping fetch-sources"; fi
           # fs19xx pin lookup reads ROOT(tree)/proprietary-files.txt, which
           # tree assembly deliberately does not copy into trees (chair macOS
           # attempt-11: FileNotFoundError at display build :592). Copy it in.
@@ -1332,12 +1356,12 @@ jobs:
           # Ath12kWifi locked deps + freebsd pre-seed (see Bootstrap step;
           # module dir is shared via symlink, guard makes this idempotent).
           ATH="$workspace/drivers/Ath12kWifi"
-          if [ -d "$ATH" ] && [ ! -d "$ATH/deps/freebsd/.git" ]; then
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml && [ ! -d "$ATH/deps/freebsd/.git" ]; then
             git clone -q --depth 1 --filter=blob:none --sparse https://github.com/freebsd/freebsd-src.git "$ATH/deps/freebsd"
             git -C "$ATH/deps/freebsd" fetch -q --depth 1 origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
-          if [ -d "$ATH" ]; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi absent in this tree: skipping fetch-sources"; fi
+          if grep -q '"Ath12kWifi"' ../UniXNU-uke/board.toml; then python3 "$ATH/tools/fetch-sources.py"; else echo "Ath12kWifi not selected: skipping fetch-sources"; fi
           # proprietary-files.txt into this tree for the fs19xx pin lookup
           # (tree assembly does not copy it; see Bootstrap step note).
           test -f "$workspace/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$workspace/proprietary-files.txt"
@@ -1370,6 +1394,7 @@ jobs:
       - name: Report the Adreno 732 inputs
         working-directory: UniXNU-uke
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: no [gpu] section; skipping Adreno report"; exit 0; fi
           mkdir -p ../artifacts
           python3 scripts/check-uke-gpu.py --json ../artifacts/gpu-report.json || true
           if [ -d .cache/firmware/uke-gpu ]; then
