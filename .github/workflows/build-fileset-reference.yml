@@ -104,6 +104,17 @@ jobs:
         working-directory: UniXNU
         run: ./unixnu ipsw fetch KernelCache -D ../UniXNU-uke
 
+      - name: Runner overrides (signed root policies are absent in CI)
+        # [payload] root_policies names signed policy inputs that are not in the
+        # repository (the kernel preflight fails on the first missing
+        # verification.json). Strip the bundle and its paired
+        # native-source-storage=1 kernel argument for this comparison build.
+        run: |
+          perl -pi -e 's/^root_policies.*\n//' UniXNU-uke/board.toml
+          perl -pi -e 's/^[[:space:]]*"native-source-storage=1",\n//' UniXNU-uke/board.toml
+          test "$(grep -c '^root_policies' UniXNU-uke/board.toml || true)" = "0"
+          python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after the override"; exit 1; }
+
       - name: Configure and assemble the uke tree
         working-directory: UniXNU
         run: |
