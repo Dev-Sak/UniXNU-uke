@@ -32,7 +32,9 @@ on:
           - uke-qemu_defconfig
 
 concurrency:
-  group: linux-kernel-attempt-${{ github.ref }}
+  # Per defconfig: a QEMU dispatch must not touch the hardware track
+  # (a shared group cancelled run 49658342050 when 49659928970 was fired).
+  group: linux-kernel-attempt-${{ github.ref }}-${{ inputs.defconfig || 'default' }}
   cancel-in-progress: false
 
 permissions:
