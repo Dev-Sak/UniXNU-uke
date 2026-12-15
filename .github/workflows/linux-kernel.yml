@@ -735,6 +735,22 @@ jobs:
           test "$n4" = "1" || { echo "::error::HID stubs anchor pre-count $n4 != 1"; exit 1; }
           perl -0pi -e "s/(    compile_c\\(ROOT \\/ 'kits\\/uke\\/HidInputStubs\\.c')/    require(HID_SOURCE, 'ShengHidInput selected but build\\/sheng-hid-input objects are missing')\n\$1/" UniXNU-uke/scripts/build-native-legacy-display-27.py
           test "$(grep -c "ShengHidInput selected but build" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)" = "1" || { echo "::error::HID require patch did not apply"; exit 1; }
+          # boot-log include set (chair, run 49595354434): BootReset.c
+          # includes <kern/sched.h> which lives in .cache/xnu-work/osfmk,
+          # but the replayed kern_exec record's -I set lacks osfmk. Append
+          # osfmk+bsd includes to every boot-log compile command (idempotent
+          # for flags already present; duplicates are harmless).
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/scripts/build-boot-log.py')
+          source = p.read_text()
+          old = "command += ['-mgeneral-regs-only', '-Wall', '-Wextra', '-Werror']"
+          assert source.count(old) == 1, source.count(old)
+          new = old[:-1] + ", '-I', '.cache/xnu-work/osfmk', '-I', '.cache/xnu-work/bsd']"
+          p.write_text(source.replace(old, new))
+          PY
+          grep -q "'-I', '.cache/xnu-work/osfmk'" UniXNU-uke/scripts/build-boot-log.py || { echo "::error::boot-log include patch did not apply"; exit 1; }
+          python3 -m py_compile UniXNU-uke/scripts/build-boot-log.py || { echo "::error::build-boot-log.py does not parse after include patch"; exit 1; }
           # TM pin provenance (chair): proprietary-files.txt:11 pins
           # 12ce2693... for the TM blob but our unit's ODM file hashes
           # 0e68bebf... (harvested twice via root shell) - reconcile the
