@@ -851,11 +851,45 @@ jobs:
               for line in [l for l in output.splitlines() if crash_re.search(l)][:25]:
                   print(f'::error::NativeUfs compile: {line}')
               raise SystemExit(f'NativeUfs compile failed on all {attempt} attempts')
+          # The IOStorageFamily base implementation: the raw XNU link has no kext
+          # base class, and the verified builder compiles IOBlockStorageDevice.cpp
+          # into this same archive (build-sheng-source-storage.py:211-223,248).
+          # Its metaclass registers under a distinct name on IOService (the
+          # verified late-registration pattern, without that runtime's parent hook).
+          storage = ROOT / 'refer/IOStorageFamily'
+          base_source = storage / 'IOBlockStorageDevice.cpp'
+          if not base_source.is_file():
+              raise SystemExit(f'::error::{base_source} missing (IOStorageFamily fetch)')
+          macro = 'OSDefineMetaClassAndAbstractStructors(IOBlockStorageDevice,IOService)'
+          base_text = base_source.read_text()
+          if base_text.count(macro) != 1:
+              raise SystemExit('pinned IOBlockStorageDevice registration macro changed')
+          base_local = OUT / 'IOBlockStorageDevice.cpp'
+          base_local.write_text(base_text.replace(macro, '\n'
+              'OSDefineMetaClassWithInit(IOBlockStorageDevice, IOService, )\n'
+              'IOBlockStorageDevice::MetaClass::MetaClass()\n'
+              '    : OSMetaClass("UniXNUBlockStorageDevice", IOService::metaClass, sizeof(IOBlockStorageDevice)) {}\n'
+              'OSDefineAbstractStructors(IOBlockStorageDevice, IOService)\n'
+              'OSDefineOperatorMethods(IOBlockStorageDevice)\n'))
+          base_command = [str(base_local) if a == str(SRC) else str(OUT / 'IOBlockStorageDevice.o') if a == str(OUT / 'NativeUfs.o') else a
+                          for a in command]
+          base_result = None
+          for extra in variants:
+              base_result = subprocess.run(base_command + extra, cwd=record['directory'], capture_output=True, text=True, timeout=300)
+              log_path.write_text(f'base attempt extra={extra}\n' + ((base_result.stderr or '') + (base_result.stdout or '')))
+              if base_result.returncode == 0:
+                  print(f'IOBlockStorageDevice compile OK (extra flags: {extra or "none"})')
+                  break
+          if base_result is None or base_result.returncode:
+              output = ((base_result.stderr or '') + (base_result.stdout or '')) if base_result else ''
+              for line in [l for l in output.splitlines() if crash_re.search(l)][:25]:
+                  print(f'::error::IOBlockStorageDevice compile: {line}')
+              raise SystemExit('IOBlockStorageDevice compile failed')
           archive = OUT / 'libShengUfs.a'; archive.unlink(missing_ok=True)
           ar = Path(tc) / 'CommandLineTools/usr/bin/ar'
           if not ar.exists(): ar = Path(tc) / 'llvm/bin/llvm-ar'
           if not ar.exists(): ar = Path('ar')
-          subprocess.run([str(ar), 'rcs', str(archive), str(OUT / 'NativeUfs.o')], check=True)
+          subprocess.run([str(ar), 'rcs', str(archive), str(OUT / 'NativeUfs.o'), str(OUT / 'IOBlockStorageDevice.o')], check=True)
           print('bringup NativeUfs archive:', archive, hashlib.sha256(archive.read_bytes()).hexdigest())
           EOF
           perl -pi -e 's/^(\s*)"component:RamBlock",\n$/$1"component:RamBlock",\n$1"build-bringup-nativeufs.py",\n/' UniXNU-uke/board.toml
@@ -1281,6 +1315,18 @@ jobs:
           ec=$?
           set -e
           echo "bootstrap build kernel exit=$ec"
+          # The internal pass1 (records/headers) logs to kernel-bootstrap.log,
+          # not kernel.log; surface it when pass1 fails early.
+          echo "--- logs dir ---"
+          ls -l "$BOOTWORK/logs/" || true
+          if [ -f "$BOOTWORK/logs/kernel-bootstrap.log" ]; then
+            echo "--- kernel-bootstrap.log error lines ---"
+            grep -nE "error|Error|failed|FAILED|No such file" "$BOOTWORK/logs/kernel-bootstrap.log" | tail -30 || true
+            echo "--- kernel-bootstrap.log last 60 lines ---"
+            tail -60 "$BOOTWORK/logs/kernel-bootstrap.log" || true
+          else
+            echo "kernel-bootstrap.log absent"
+          fi
           echo "--- corecrypto namespaced archive symbols (FIRST) ---"
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$BOOTWORK/tree/build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a" 2>&1 | grep -i "source_corecrypto14\|start_once" || true
           echo "--- undefined symbols full list (kernel.log) ---"
