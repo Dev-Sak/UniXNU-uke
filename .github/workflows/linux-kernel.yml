@@ -178,7 +178,13 @@ jobs:
           # checks; main pass then force-loads the archives the bootstrap
           # archive builders just produced.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
-          tail -6 UniXNU-uke/configs/bootstrap_defconfig
+          # Adreno gate (wave-2): legacy objects reference NativeAdreno/
+          # ShengGmu/ArmSmmu4K symbols provided by libAdreno740.a (kits
+          # archive into it; ArmSmmu4K production objects ride in it).
+          # NATIVE_ADRENO=y force-loads it at the main link in both trees.
+          printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/uke-userland_defconfig
+          tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/uke-userland_defconfig
           # Same cold-archive constraint for the userland (STEM) build: its
           # defconfig sets NATIVE_UFS=y, whose gate test-fails on the missing
           # libShengUfs.a. Append the unset to the SOURCE userland defconfig
@@ -459,6 +465,12 @@ jobs:
           uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
           int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; (void)scsi_status; return -1; }
           void native_source_storage_start(void) {}
+          volatile uint32_t native_ufs_msi_iova = 0;
+          const char *volatile native_ufs_root_failure = 0;
+          int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
+          int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
+          int native_ufs_query_desc(uint8_t idn, uint8_t index, void *dst, uint32_t max_bytes, uint32_t *actual_bytes) { (void)idn; (void)index; (void)dst; (void)max_bytes; (void)actual_bytes; return -1; }
+          void native_ufs_progress_text(char *out, size_t size) { if (out && size) out[0] = 0; }
           EOF
           "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" -o "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
           BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
@@ -472,6 +484,21 @@ jobs:
           ec=$?
           set -e
           echo "bootstrap build kernel exit=$ec"
+          echo "--- corecrypto namespaced archive symbols (FIRST) ---"
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$BOOTWORK/tree/build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a" 2>&1 | grep -i "source_corecrypto14\|start_once" || true
+          echo "--- undefined symbols full list (kernel.log) ---"
+          grep -E '^  "_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-bootstrap.txt || true
+          wc -l /tmp/undefined-bootstrap.txt || true
+          cat /tmp/undefined-bootstrap.txt || true
+          echo "--- provider sweep over build archives ---"
+          for sym in _source_corecrypto14_original _source_corecrypto14_start_once _uke_bt_firmware_read _uke_bt_firmware_release _uke_gunyah_wdt_sleep_tick _uke_ufs_dpu_map_external _native_ufs_rpmb_scsi _native_source_storage_start _native_ufs_msi_iova _native_ufs_part_find _native_ufs_part_read _native_ufs_progress_text _native_ufs_query_desc _native_ufs_root_failure; do
+            echo "== $sym"
+            find "$BOOTWORK/tree/build" -name '*.a' 2>/dev/null | while read -r a; do
+              "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -q " $sym\$" && echo "  defined in $a"
+              true
+            done
+            true
+          done
           LATE="$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
           if [ -f "$LATE" ]; then
             echo "--- nm legacy late archive (uke_boot_stage) ---"
@@ -479,17 +506,6 @@ jobs:
           else
             echo "legacy late archive absent: $LATE"
           fi
-          echo "--- undefined symbols (kernel.log) ---"
-          grep -E '^  "_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u | head -40 || true
-          echo "--- provider sweep over build archives ---"
-          for sym in _source_corecrypto14_original _source_corecrypto14_start_once _uke_bt_firmware_read _uke_bt_firmware_release _uke_gunyah_wdt_sleep_tick _uke_ufs_dpu_map_external _native_ufs_rpmb_scsi _native_source_storage_start; do
-            echo "== $sym"
-            find "$BOOTWORK/tree/build" -name '*.a' 2>/dev/null | while read -r a; do
-              "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -q " $sym\$" && echo "  defined in $a"
-            done
-          done
-          echo "--- corecrypto namespaced archive symbols ---"
-          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$BOOTWORK/tree/build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a" 2>&1 | grep -i "source_corecrypto14\|start_once" | head -20 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           test "$ec" = "0"
@@ -567,6 +583,12 @@ jobs:
           uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
           int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; (void)scsi_status; return -1; }
           void native_source_storage_start(void) {}
+          volatile uint32_t native_ufs_msi_iova = 0;
+          const char *volatile native_ufs_root_failure = 0;
+          int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
+          int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
+          int native_ufs_query_desc(uint8_t idn, uint8_t index, void *dst, uint32_t max_bytes, uint32_t *actual_bytes) { (void)idn; (void)index; (void)dst; (void)max_bytes; (void)actual_bytes; return -1; }
+          void native_ufs_progress_text(char *out, size_t size) { if (out && size) out[0] = 0; }
           EOF
           "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/bringup-stubs/bringup-stubs.c" -o "$workspace/build/bringup-stubs/bringup-stubs.o"
           BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
@@ -616,6 +638,10 @@ jobs:
           else
             echo "legacy late archive absent: $LATE"
           fi
+          echo "--- undefined symbols full list (kernel.log) ---"
+          grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
+          wc -l /tmp/undefined-userland.txt || true
+          cat /tmp/undefined-userland.txt || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           test "$ec" = "0"
