@@ -503,6 +503,8 @@ jobs:
               '  test -f "$ROOT/scripts/check-loaded-archive-dups.py"\n  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
           rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
+          rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then',
+              'echo "LINK ENV: CORECRYPTO=${XNU_SOURCE_CORECRYPTO14:-0} BOOTSTRAP=$BOOTSTRAP LEGACY=${XNU_NATIVE_LEGACY_DISPLAY:-0} EXTRA_LD=[${XNU_EXTRA_LD_ARCHIVES:-}]"\nif [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -776,6 +778,8 @@ jobs:
               '  test -f "$ROOT/scripts/check-loaded-archive-dups.py"\n  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
           rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
+          rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then',
+              'echo "LINK ENV: CORECRYPTO=${XNU_SOURCE_CORECRYPTO14:-0} BOOTSTRAP=$BOOTSTRAP LEGACY=${XNU_NATIVE_LEGACY_DISPLAY:-0} EXTRA_LD=[${XNU_EXTRA_LD_ARCHIVES:-}]"\nif [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -1235,6 +1239,10 @@ jobs:
           # BUILD_ARCHIVES here would break the bootstrap link (archives
           # must run in this pass). Diagnostic only:
           grep -E 'CONFIG_XNU_(BUILD_ARCHIVES|NATIVE_ARCH_TIMER|ARMCPU)[ =]' "$BOOTWORK/.config" || true
+          for key in CONFIG_XNU_NATIVE_LEGACY_DISPLAY CONFIG_XNU_SOURCE_CORECRYPTO14 CONFIG_XNU_NATIVE_UFS CONFIG_XNU_ARMCPU CONFIG_XNU_NATIVE_ARCH_TIMER CONFIG_XNU_BUILD_ARCHIVES CONFIG_XNU_EXTRA_LD_ARCHIVES; do
+            grep -n "^$key=" "$BOOTWORK/.config" | tail -1 || echo "$key: <absent>"
+          done
+          echo "patched-baseline markers in tree copy: $(grep -c 'check-loaded-archive-dups\|LINK ENV' "$BOOTWORK/tree/scripts/build-xnu-4k-baseline.sh" || true)"
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           # Merged-config gate check: baseline:573-581 refuses TIMER=1 with ARMCPU=0.
           python3 - "$BOOTWORK/.config" <<'PY'
@@ -1367,7 +1375,8 @@ jobs:
           echo "--- corecrypto namespaced archive symbols (FIRST) ---"
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$BOOTWORK/tree/build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a" 2>&1 | grep -i "source_corecrypto14\|start_once" || true
           echo "--- undefined symbols full list (kernel.log) ---"
-          grep -E '^  "_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-bootstrap.txt || true
+          grep -n 'LINK ENV' "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -4 || true
+          grep -E '^\s*"_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-bootstrap.txt || true
           wc -l /tmp/undefined-bootstrap.txt || true
           cat /tmp/undefined-bootstrap.txt || true
           echo "--- provider sweep over build archives ---"
