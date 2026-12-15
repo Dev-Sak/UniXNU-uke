@@ -186,6 +186,16 @@ jobs:
           # personality is off for this Linux build-test kernel.
           printf '%s\n' '# CONFIG_XNU_NATIVE_UFS is not set' >> UniXNU-uke/configs/uke-userland_defconfig
           tail -3 UniXNU-uke/configs/uke-userland_defconfig
+          # Crypto pair (chair-authorized): bootstrap prelinked mode -U's
+          # SOURCE_CORECRYPTO14 for prng_random.o, dropping the
+          # _source_corecrypto14_original/_start_once definitions the main
+          # link needs. Bootstrap AES=0, so "source" mode is safe there.
+          printf '%s\n' 'CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' >> UniXNU-uke/configs/bootstrap_defconfig
+          # Bring-up stub archive wiring (both configs; xnu_env expands
+          # {tree}, last-wins over userland's empty value):
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/bringup-stubs/libBringupStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/bringup-stubs/libBringupStubs.a"' >> UniXNU-uke/configs/uke-userland_defconfig
+          tail -4 UniXNU-uke/configs/bootstrap_defconfig; tail -2 UniXNU-uke/configs/uke-userland_defconfig
           # Devauth pin reconcile (runner copy only, chair-verified): the
           # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
           # package/KeyboardAuthFirmware.json pins (other 8 files match);
@@ -434,6 +444,26 @@ jobs:
           # tree assembly deliberately does not copy into trees (chair macOS
           # attempt-11: FileNotFoundError at display build :592). Copy it in.
           test -f "$BOOTWORK/tree/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$BOOTWORK/tree/proprietary-files.txt"
+          # Bring-up stub archive (chair-authorized): providers stripped with
+          # ShengUfs/source-storage (cold-unbuildable). No-op semantics:
+          # BT fw load fails, gunyah tick no-op, DPU external map
+          # unavailable (callers null/0-guard), rpmb fails closed,
+          # source-storage start no-op (RamBlock+seed is the root path).
+          mkdir -p "$BOOTWORK/tree/build/bringup-stubs"
+          cat > "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" <<'EOF'
+          #include <stdint.h>
+          #include <stddef.h>
+          int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { (void)name; (void)data; (void)size; return -1; }
+          void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
+          void uke_gunyah_wdt_sleep_tick(void) {}
+          uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
+          int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; (void)scsi_status; return -1; }
+          void native_source_storage_start(void) {}
+          EOF
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" -o "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
+          BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
+          "$BSTUB_AR" rcs "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a" "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
+          ls -l "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"
           # Diagnostics (chair): merged-config gate values + archive symbol
           # export + force_load lines, captured even if the main link fails.
           grep -nE 'LEGACY_DISPLAY|NATIVE_UFS|BUILD_ARCHIVES|CORECRYPTO14' "$BOOTWORK/.config" | tail -8 || true
@@ -449,6 +479,17 @@ jobs:
           else
             echo "legacy late archive absent: $LATE"
           fi
+          echo "--- undefined symbols (kernel.log) ---"
+          grep -E '^  "_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u | head -40 || true
+          echo "--- provider sweep over build archives ---"
+          for sym in _source_corecrypto14_original _source_corecrypto14_start_once _uke_bt_firmware_read _uke_bt_firmware_release _uke_gunyah_wdt_sleep_tick _uke_ufs_dpu_map_external _native_ufs_rpmb_scsi _native_source_storage_start; do
+            echo "== $sym"
+            find "$BOOTWORK/tree/build" -name '*.a' 2>/dev/null | while read -r a; do
+              "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -q " $sym\$" && echo "  defined in $a"
+            done
+          done
+          echo "--- corecrypto namespaced archive symbols ---"
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$BOOTWORK/tree/build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a" 2>&1 | grep -i "source_corecrypto14\|start_once" | head -20 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           test "$ec" = "0"
@@ -515,6 +556,22 @@ jobs:
           # proprietary-files.txt into this tree for the fs19xx pin lookup
           # (tree assembly does not copy it; see Bootstrap step note).
           test -f "$workspace/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$workspace/proprietary-files.txt"
+          # Bring-up stub archive in this tree (see Bootstrap step note).
+          mkdir -p "$workspace/build/bringup-stubs"
+          cat > "$workspace/build/bringup-stubs/bringup-stubs.c" <<'EOF'
+          #include <stdint.h>
+          #include <stddef.h>
+          int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { (void)name; (void)data; (void)size; return -1; }
+          void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
+          void uke_gunyah_wdt_sleep_tick(void) {}
+          uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
+          int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; (void)scsi_status; return -1; }
+          void native_source_storage_start(void) {}
+          EOF
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/bringup-stubs/bringup-stubs.c" -o "$workspace/build/bringup-stubs/bringup-stubs.o"
+          BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
+          "$BSTUB_AR" rcs "$workspace/build/bringup-stubs/libBringupStubs.a" "$workspace/build/bringup-stubs/bringup-stubs.o"
+          ls -l "$workspace/build/bringup-stubs/libBringupStubs.a"
           # Explicit TM touch blob (panel is TM; DEFAULT is CSOT -- see above).
           ( cd "$workspace" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
           mkdir -p "$workspace/.cache/firmware/kernelcache.macho"
