@@ -26,6 +26,7 @@ on:
         type: choice
         options:
           - uke-userland_defconfig
+          - uke-qemu_defconfig
 
 concurrency:
   group: linux-kernel-attempt-${{ github.ref }}
@@ -204,8 +205,8 @@ jobs:
           # archive into it; ArmSmmu4K production objects ride in it).
           # NATIVE_ADRENO=y force-loads it at the main link in both trees.
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/bootstrap_defconfig
-          printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/uke-userland_defconfig
-          tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/uke-userland_defconfig
+          printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/$DEFCONFIG_NAME
           # ArmCpu gate (wave-2): bootstrap ARMCPU=0 left libArmCpu.a built
           # but not force-loaded (12 _armcpu_* undefined). Append ARMCPU=y;
           # baseline:171 also requires a real platform driver, so append
@@ -230,7 +231,7 @@ jobs:
           # (last-wins). RamBlock/root via RamBlock stays on; NativeUfs
           # personality is off for this Linux build-test kernel.
           # Package A: userland NATIVE_UFS=y stands (no unset append)
-          tail -3 UniXNU-uke/configs/uke-userland_defconfig
+          tail -3 UniXNU-uke/configs/$DEFCONFIG_NAME
           # Crypto pair (chair-authorized): bootstrap prelinked mode -U's
           # SOURCE_CORECRYPTO14 for prng_random.o, dropping the
           # _source_corecrypto14_original/_start_once definitions the main
@@ -242,8 +243,8 @@ jobs:
           # PE_builtin_boot_args would override the kernel weak default and it pulls
           # strong refs only the userland archive set resolves).
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/bringup-stubs/libBringupStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
-          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/bringup-stubs/libBringupStubs.a -Wl,-force_load,{tree}/build/uke-last-log/libUkeLastLog.a"' >> UniXNU-uke/configs/uke-userland_defconfig
-          tail -4 UniXNU-uke/configs/bootstrap_defconfig; tail -2 UniXNU-uke/configs/uke-userland_defconfig
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/bringup-stubs/libBringupStubs.a -Wl,-force_load,{tree}/build/uke-last-log/libUkeLastLog.a"' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          tail -4 UniXNU-uke/configs/bootstrap_defconfig; tail -2 UniXNU-uke/configs/$DEFCONFIG_NAME
           # Devauth pin reconcile (runner copy only, chair-verified): the
           # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
           # package/KeyboardAuthFirmware.json pins (other 8 files match);
@@ -358,8 +359,8 @@ jobs:
           grep -qx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series || echo 'zzzz-offline-owner-systemos-bringup.patch' >> UniXNU-uke/patches/xnu-12377/series
           tail -2 UniXNU-uke/patches/xnu-12377/series
           # PMGR off (safe unset; builders pin wrong kernelcache) + AES27 archive:
-          printf '%s\n' '# CONFIG_XNU_SHENG_PMGR is not set' >> UniXNU-uke/configs/uke-userland_defconfig
-          printf '%s\n' 'CONFIG_XNU_NATIVE_AES_ARCHIVE="{tree}/build/software-aes-27/libSoftwareAES27.a"' >> UniXNU-uke/configs/uke-userland_defconfig
+          printf '%s\n' '# CONFIG_XNU_SHENG_PMGR is not set' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          printf '%s\n' 'CONFIG_XNU_NATIVE_AES_ARCHIVE="{tree}/build/software-aes-27/libSoftwareAES27.a"' >> UniXNU-uke/configs/$DEFCONFIG_NAME
           # MockFS fixture builder into board archives after libpthread:
           perl -pi -e 's/^(\s*)"build-libpthread-kernel\.py",\n$/$1"build-libpthread-kernel.py",\n$1"build-mockfs-fixture.py",\n/' UniXNU-uke/board.toml
           grep -n "build-mockfs-fixture" UniXNU-uke/board.toml
