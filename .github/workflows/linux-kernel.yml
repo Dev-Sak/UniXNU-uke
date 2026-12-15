@@ -470,6 +470,23 @@ jobs:
           if ! grep -qx 'CONFIG_XNU_BRINGUP_OWNER_CACHE=y' UniXNU-uke/configs/$DEFCONFIG_NAME; then
             printf '%s\n' 'CONFIG_XNU_BRINGUP_OWNER_CACHE=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
           fi
+          # QEMU-only stubs (chair audit): with the display builder dropped, the
+          # kernel references these; the hardware stub set must NOT be reused
+          # (it strongly defines native_gpu_addon_*/native_data_io_*, which
+          # zzy-native-gpu-addon-mount.patch and RamBlock also define here ->
+          # duplicate symbols). Signatures from UkeBootStages.cpp:58/81/86,
+          # AppleARMBacklight.cpp:934, BootWatchdogPolicy.c:191.
+          cat > UniXNU-uke/scripts/qemu-stubs.c <<'EOF'
+          #include <stdbool.h>
+          #include <stdint.h>
+          void uke_boot_stage(const char *text) { (void)text; }
+          void uke_boot_stage_bind(uintptr_t frame, unsigned width, unsigned height, unsigned stride, unsigned depth) { (void)frame; (void)width; (void)height; (void)stride; (void)depth; }
+          void uke_boot_stage_unbind(void) {}
+          bool native_backlight_runtime_ready(void) { return false; }
+          int sheng_boot_watchdog_policy(void *process, uint64_t scratch) { (void)process; (void)scratch; return 0; }
+          EOF
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
+          tail -2 UniXNU-uke/configs/uke-qemu_defconfig
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
@@ -1088,9 +1105,19 @@ jobs:
           # the tree, then force-generate into it (ROOT=tree via __file__).
           # The full/userland build needs no force (ADRENO=y there).
           ./unixnu tree -D ../UniXNU-uke
-          test -f "$BOOTWORK/tree/scripts/prepare-uke-gmu.py"
-          python3 "$BOOTWORK/tree/scripts/prepare-uke-gmu.py" --force
-          test -f "$BOOTWORK/tree/build/sheng-gmu/ShengGmuSource.h"
+          if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
+            # QEMU stub archive (QEMU-only source written in Bring-up).
+            mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
+            cp "$BOOTWORK/tree/scripts/qemu-stubs.c" "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.c"
+            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.c" -o "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
+            QAR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$QAR" ] || QAR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$QAR" ] || QAR=ar
+            "$QAR" rcs "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a" "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
+            ls -l "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a"
+          else
+            test -f "$BOOTWORK/tree/scripts/prepare-uke-gmu.py"
+            python3 "$BOOTWORK/tree/scripts/prepare-uke-gmu.py" --force
+            test -f "$BOOTWORK/tree/build/sheng-gmu/ShengGmuSource.h"
+          fi
           # Stage the remaining bootstrap-tree inputs BEFORE its archives run
           # (chair macOS findings; December passed via cache masking):
           # kernelcache.decompressed, display-ABI seed, explicit TM touch blob.
@@ -1244,6 +1271,14 @@ jobs:
           # blob at both filenames (see Bootstrap step notes).
           ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
           ./unixnu tree -D ../UniXNU-uke
+          if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
+            mkdir -p "$workspace/build/qemu-stubs"
+            cp "$workspace/scripts/qemu-stubs.c" "$workspace/build/qemu-stubs/qemu-stubs.c"
+            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/qemu-stubs/qemu-stubs.c" -o "$workspace/build/qemu-stubs/qemu-stubs.o"
+            QAR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$QAR" ] || QAR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$QAR" ] || QAR=ar
+            "$QAR" rcs "$workspace/build/qemu-stubs/libQemuStubs.a" "$workspace/build/qemu-stubs/qemu-stubs.o"
+            ls -l "$workspace/build/qemu-stubs/libQemuStubs.a"
+          fi
           mkdir -p "$workspace/.cache/firmware/novatek"
           if [ -f "$workspace/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" ]; then
             cmp -s "$workspace/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" \
