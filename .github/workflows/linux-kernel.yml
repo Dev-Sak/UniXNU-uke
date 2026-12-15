@@ -653,6 +653,27 @@ jobs:
           # (strong native_ufs_dpu_map) when the bring-up archive exists:
           perl -pi -e "s/if not \\(ROOT \\/ 'build\\/sheng-source-storage\\/libShengSourceStorage\\.a'\\)\\.is_file\\(\\):/if not (ROOT \\/ 'build\\/sheng-source-storage\\/libShengSourceStorage.a').is_file() and not (ROOT \\/ 'build\\/sheng-ufs\\/libShengUfs.a').is_file():/" UniXNU-uke/scripts/build-native-legacy-display-27.py
           grep -n "libShengUfs" UniXNU-uke/scripts/build-native-legacy-display-27.py | head -3
+          # Bluetooth inclusion (chair audit): the unconditional skip left
+          # real uke_bt_firmware_read uncompiled under Package A (no
+          # source-storage archive). Skip ONLY when that archive exists.
+          n2=$(grep -c "if bt_source.name == 'BluetoothFirmware.c':" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)
+          test "$n2" = "1" || { echo "::error::BT skip anchor pre-count $n2 != 1"; exit 1; }
+          perl -pi -e "s/if bt_source\.name == 'BluetoothFirmware\.c':/if bt_source.name == 'BluetoothFirmware.c' and (ROOT \/ 'build\/sheng-source-storage\/libShengSourceStorage.a').is_file()/" UniXNU-uke/scripts/build-native-legacy-display-27.py
+          test "$(grep -c "BluetoothFirmware.c' and (ROOT / 'build/sheng-source-storage/libShengSourceStorage.a').is_file()" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)" = "1" || { echo "::error::BT skip patch did not apply"; exit 1; }
+          # Bounded gpu-addon wait (latent hang): BluetoothProbe.cpp:563 waits
+          # forever when the addon mount never runs (stage stays 0). Bound to
+          # 30 s; arm64e series' zzy patch sets stage=1 at first mount.
+          n3=$(grep -c 'while(native_gpu_addon_stage<1)waitUntil' UniXNU-uke/package/BluetoothProbe.cpp || true)
+          test "$n3" = "1" || { echo "::error::BT addon wait anchor pre-count $n3 != 1"; exit 1; }
+          perl -pi -e 's/while\(native_gpu_addon_stage<1\)waitUntil\(nullptr,nowNs\(nullptr\+10000000ULL\)\);/\{ uint64_t btEnd=nowNs(nullptr)+30000000000ULL; while(native_gpu_addon_stage<1 \&\& nowNs(nullptr)<btEnd) waitUntil(nullptr,nowNs(nullptr)+10000000ULL); \}/' UniXNU-uke/package/BluetoothProbe.cpp
+          test "$(grep -c 'btEnd=nowNs(nullptr)+30000000000ULL' UniXNU-uke/package/BluetoothProbe.cpp || true)" = "1" || { echo "::error::BT bounded wait patch did not apply"; exit 1; }
+          # BT firmware manifest pins -> our unit (OS2.0.201 harvest; same
+          # pattern as devauth/ZAP/video):
+          perl -pi -e 's/3efbd7fa985702982ba3f2fb4e4e37dab2de51b26fa5574d6165f1cd4ec5506d/5b47a009a4bb811fc0d94961c5bc80df0e40bbfece81fbac2a0f81380ecfb273/g; s/3e322d292ca5dac86913a9112d07cf1d1d3757991d8a2760837c36892d43e967/c5eb82573be8f256e8b291b078bb32c3e37eb8aa74b8984b1a23ccb34df7d6b3/g; s/52553c8a4041d4c564e55046c010609198fb3636a21d5a87a8e2df55023c0476/0da6a994a180829d6af64b5539c20153492a6dd488d8b1bcdbce7f3954459867/g' UniXNU-uke/firmware/bluetooth/manifest.json
+          grep -q '5b47a009a4bb811fc0d94961c5bc80df0e40bbfece81fbac2a0f81380ecfb273' UniXNU-uke/firmware/bluetooth/manifest.json
+          perl -pi -e 's/"version": "OS3\.0\.306\.0\.WOZCNXM",/"version": "BTFW.MOSELLE.1.2.0-00268.2-PATCHZ-1.76686.23 (our unit OS2.0.201; package manifest was OS3.0.306)",/' UniXNU-uke/firmware/bluetooth/manifest.json
+          grep -q 'BTFW.MOSELLE' UniXNU-uke/firmware/bluetooth/manifest.json
+          echo "BT source unskip + bounded wait + manifest pins reconciled"
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -838,6 +859,29 @@ jobs:
           test "$(sha256sum UniXNU/build/owner-data-fixture/owner-data-80.dbr | awk '{print $1}')" = "8c12ae5b6066d3f86a4bf54d5ed8bbbc493dfbce7a83851da762784500bd2b9a"
           echo "Data seed staged: owner-data-80.dbr sha256 verified (8c12ae5b...)"
 
+      - name: Stage Bluetooth firmware (chunked secrets)
+        # Harvested from our unit (OS2.0.201) bt_firmware partition; manifest
+        # pins reconciled in Bring-up overrides. Decoded to the device
+        # checkout .cache/firmware/uke-bluetooth/ (trees symlink it). The
+        # runtime addon that installs these to /private/var/ngpu is phase 2.
+        env:
+          UKE_BTFW_B64_0: ${{ secrets.UKE_BTFW_B64_0 }}
+          UKE_BTFW_B64_1: ${{ secrets.UKE_BTFW_B64_1 }}
+          UKE_BTFW_B64_2: ${{ secrets.UKE_BTFW_B64_2 }}
+          UKE_BTFW_B64_3: ${{ secrets.UKE_BTFW_B64_3 }}
+          UKE_BTFW_B64_4: ${{ secrets.UKE_BTFW_B64_4 }}
+        run: |
+          if [ -z "${UKE_BTFW_B64_0:-}" ]; then
+            echo "::warning::UKE_BTFW_B64_0 secret absent; Bluetooth firmware not staged"
+            exit 0
+          fi
+          mkdir -p UniXNU-uke/.cache/firmware/uke-bluetooth
+          { printf '%s' "$UKE_BTFW_B64_0"; printf '%s' "${UKE_BTFW_B64_1:-}"; printf '%s' "${UKE_BTFW_B64_2:-}"; printf '%s' "${UKE_BTFW_B64_3:-}"; printf '%s' "${UKE_BTFW_B64_4:-}"; } | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware/uke-bluetooth
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-bluetooth/msbtfw12.mbn | awk '{print $1}')" = "5b47a009a4bb811fc0d94961c5bc80df0e40bbfece81fbac2a0f81380ecfb273"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-bluetooth/msbtfw12.tlv | awk '{print $1}')" = "c5eb82573be8f256e8b291b078bb32c3e37eb8aa74b8984b1a23ccb34df7d6b3"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-bluetooth/msnv12.bin | awk '{print $1}')" = "0da6a994a180829d6af64b5539c20153492a6dd488d8b1bcdbce7f3954459867"
+          ls -l UniXNU-uke/.cache/firmware/uke-bluetooth
+
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
         # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
@@ -927,8 +971,6 @@ jobs:
           cat > "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" <<'EOF'
           #include <stdint.h>
           #include <stddef.h>
-          int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { if (!data || !size) return 22; *data = 0; *size = 0; (void)name; return 2; }
-          void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
           void native_source_storage_start(void) {}
           void uke_gunyah_wdt_sleep_tick(void) {}
           void boot_diag_shot_tick(unsigned now, unsigned diag) { (void)now; (void)diag; }
@@ -1049,8 +1091,6 @@ jobs:
           cat > "$workspace/build/bringup-stubs/bringup-stubs.c" <<'EOF'
           #include <stdint.h>
           #include <stddef.h>
-          int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { if (!data || !size) return 22; *data = 0; *size = 0; (void)name; return 2; }
-          void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
           void native_source_storage_start(void) {}
           void boot_diag_shot_tick(unsigned now, unsigned diag) { (void)now; (void)diag; }
           uint64_t boot_diag_scan(uint64_t budget) { (void)budget; return 0; }
