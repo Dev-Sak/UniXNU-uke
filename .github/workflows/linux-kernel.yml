@@ -233,6 +233,25 @@ jobs:
           print(f'timerTicks relocated above guard (was line {index + 1}, guard {guard + 1})')
           PY
           test "$(grep -c 'static inline uint64_t timerTicks' UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp)" = "1"
+          # Same pattern for the diagnostic tick counters: :2249 defines
+          # native_ufs_verify_ticks/native_ufs_read_ticks inside the guard,
+          # but :2633 uses native_ufs_read_ticks in the unguarded read path.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp')
+          lines = p.read_text().splitlines(keepends=True)
+          definition = 'volatile uint64_t native_ufs_verify_ticks = 0, native_ufs_read_ticks = 0;\n'
+          hits = [i for i, l in enumerate(lines) if l == definition]
+          assert len(hits) == 1, len(hits)
+          index = hits[0]
+          guard = next(j for j in range(index - 1, -1, -1)
+                       if lines[j] == '#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK\n')
+          del lines[index]
+          lines.insert(guard, definition)
+          p.write_text(''.join(lines))
+          print(f'native_ufs tick counters relocated above guard (was line {index + 1}, guard {guard + 1})')
+          PY
+          test "$(grep -c '^volatile uint64_t native_ufs_verify_ticks' UniXNU-uke/drivers/ShengUfs/NativeUfs.cpp)" = "1"
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           python3 - <<'PY'
           import re, tomllib
