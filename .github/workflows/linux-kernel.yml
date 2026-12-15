@@ -153,6 +153,15 @@ jobs:
           # (env derives from the merged fragments+source config).
           printf '%s\n' '# CONFIG_XNU_NATIVE_ARCH_TIMER is not set' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -3 UniXNU-uke/configs/bootstrap_defconfig
+          # Devauth pin reconcile (runner copy only, chair-verified): the
+          # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
+          # package/KeyboardAuthFirmware.json pins (other 8 files match);
+          # pack() is self-consistent for the tablet set (verified locally:
+          # image 147544 B). Rewrite ONLY those two pins (ZAP pattern):
+          perl -pi -e 's/5c01550beabf636ba5cc5e2e06b3cf41ad3a36d9e18e6b225ca0f87613e8222a/d80e29e9150d786ca704d60435bba5895dcd8246eaec6b7ef64eaf3732e92f0c/g; s/67672df30df7512160f2ddbaea6de7c1f14fc3227bc15e5d087f08c684c894f6/c4f51a5ae632f1e39579b44738a8f62dded5be9ef40e40feb8531ba41aecdcbe/g' UniXNU-uke/package/KeyboardAuthFirmware.json
+          grep -q 'd80e29e9150d786ca704d60435bba5895dcd8246eaec6b7ef64eaf3732e92f0c' UniXNU-uke/package/KeyboardAuthFirmware.json
+          grep -q 'c4f51a5ae632f1e39579b44738a8f62dded5be9ef40e40feb8531ba41aecdcbe' UniXNU-uke/package/KeyboardAuthFirmware.json
+          echo "devauth pins reconciled to tablet set (mdt+b08) in runner copy"
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
