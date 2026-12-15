@@ -245,6 +245,55 @@ jobs:
           grep -q '27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee' UniXNU-uke/board.toml
           echo "ZAP pin reconciled to tablet set in runner copies"
           # --- Batch v1 runner patches (chair Round-2 council) ---
+          # Pre-link duplicate audit (chair): every symbol this build stubs or
+          # expects from bring-up providers must have exactly ONE strong
+          # definition among the archives actually passed to the link.
+          cat > UniXNU-uke/scripts/check-loaded-archive-dups.py <<'EOF'
+          #!/usr/bin/env python3
+          """Pre-link audit: strong-def count must be 1 per audited symbol in the loaded archive set."""
+          import subprocess, sys
+          from collections import defaultdict
+          SYMBOLS = (
+              'uke_bt_firmware_read', 'uke_bt_firmware_release', 'native_source_storage_start',
+              'boot_diag_shot_tick', 'boot_diag_scan', 'boot_diag_stream', 'boot_log_rounds',
+              'native_gpu_addon_stage', 'native_gpu_addon_status', 'native_gpu_addon2_stage', 'native_gpu_addon2_status',
+              'native_gpu_addon_files', 'native_gpu_addon_written', 'native_gpu_addon_same',
+              'native_gpu_addon_failed', 'native_gpu_addon_error',
+              'native_data_io_reads', 'native_data_io_writes', 'native_data_flushes', 'native_data_persist_errors',
+              'native_ufs_part_find', 'native_ufs_part_read', 'native_ufs_query_desc', 'native_ufs_rpmb_scsi',
+              'native_ufs_msi_iova', 'native_ufs_extra_fault', 'native_ufs_extra_va', 'native_ufs_extra_iova',
+              'native_ufs_extra_bytes', 'native_ufs_extra_uncached', 'uke_ufs_dpu_map_external',
+              'native_verified_block_root_authorized', 'native_verified_block_volume_device',
+              'uke_gunyah_wdt_sleep_tick',
+          )
+          archives = []
+          for token in sys.argv[1:]:
+              for part in token.split(','):
+                  if part.endswith('.a'):
+                      archives.append(part)
+          defs = defaultdict(list)
+          seen = set()
+          for archive in archives:
+              if archive in seen:
+                  continue
+              seen.add(archive)
+              try:
+                  out = subprocess.run(['nm', '-g', archive], capture_output=True, text=True).stdout
+              except OSError:
+                  continue
+              for line in out.splitlines():
+                  parts = line.split()
+                  if len(parts) == 3 and parts[1] in ('T', 'D', 'B', 'S') and parts[2] in SYMBOLS:
+                      defs[parts[2]].append(archive)
+          bad = 0
+          for symbol in SYMBOLS:
+              count = len(defs[symbol])
+              print(f'{symbol}: strong defs={count}' + ('' if count <= 1 else ' :: ' + ' '.join(defs[symbol])))
+              if count > 1:
+                  bad += 1
+          print(f'pre-link audit: {len(archives)} archives, {len(SYMBOLS)} symbols, {bad} duplicate(s)')
+          sys.exit(1 if bad else 0)
+          EOF
           # OWNER gates exempt under BRINGUP_OWNER_CACHE + kern_exec flag +
           # DATA stamp identity + prelinked OSKext -U (crypto pair, userland):
           python3 - <<'PY'
@@ -266,6 +315,8 @@ jobs:
               '"$OWNER_DATA_MOUNT:$NATIVE_RAM_BLOCK:${XNU_OWNER_CACHE_VOLUME_UUID:-}:${XNU_OWNER_ROOT_VOLUME_UUID:-}:${XNU_OWNER_APP_VOLUME_UUID:-}:${XNU_OWNER_DATA_VOLUME_UUID:-}"', cnt=2)
           rep('EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")',
               'EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14" "OSKext.cpo_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")')
+          rep('  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")',
+              '  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
           rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
           p.write_text(t)
@@ -610,19 +661,10 @@ jobs:
           #include <stddef.h>
           int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { if (!data || !size) return 22; *data = 0; *size = 0; (void)name; return 2; }
           void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
-          uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
-          int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; if (scsi_status) *scsi_status = 0xffff; return -1; }
           void native_source_storage_start(void) {}
-          volatile uint32_t native_ufs_msi_iova = 0;
-          int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
-          int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
-          int native_ufs_query_desc(uint8_t idn, uint8_t index, void *dst, uint32_t max_bytes, uint32_t *actual_bytes) { (void)idn; (void)index; (void)dst; (void)max_bytes; (void)actual_bytes; return -1; }
           void boot_diag_shot_tick(unsigned now, unsigned diag) { (void)now; (void)diag; }
           uint64_t boot_diag_scan(uint64_t budget) { (void)budget; return 0; }
           int boot_diag_stream(int (*emit)(const void *, uint32_t, void *), void *arg) { (void)emit; (void)arg; return -1; }
-          uint8_t *native_ufs_extra_va = 0;
-          volatile uint32_t native_ufs_extra_iova = 0, native_ufs_extra_bytes = 0, native_ufs_extra_uncached = 0;
-          int native_ufs_extra_fault(uint32_t *out) { (void)out; return 0; }
           volatile uint32_t boot_log_rounds = 0;
           volatile int native_gpu_addon_stage, native_gpu_addon_status, native_gpu_addon2_stage, native_gpu_addon2_status;
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
@@ -740,19 +782,10 @@ jobs:
           #include <stddef.h>
           int uke_bt_firmware_read(const char *name, uint8_t **data, size_t *size) { if (!data || !size) return 22; *data = 0; *size = 0; (void)name; return 2; }
           void uke_bt_firmware_release(uint8_t *data, size_t size) { (void)data; (void)size; }
-          uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
-          int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; if (scsi_status) *scsi_status = 0xffff; return -1; }
           void native_source_storage_start(void) {}
-          volatile uint32_t native_ufs_msi_iova = 0;
-          int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
-          int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
-          int native_ufs_query_desc(uint8_t idn, uint8_t index, void *dst, uint32_t max_bytes, uint32_t *actual_bytes) { (void)idn; (void)index; (void)dst; (void)max_bytes; (void)actual_bytes; return -1; }
           void boot_diag_shot_tick(unsigned now, unsigned diag) { (void)now; (void)diag; }
           uint64_t boot_diag_scan(uint64_t budget) { (void)budget; return 0; }
           int boot_diag_stream(int (*emit)(const void *, uint32_t, void *), void *arg) { (void)emit; (void)arg; return -1; }
-          uint8_t *native_ufs_extra_va = 0;
-          volatile uint32_t native_ufs_extra_iova = 0, native_ufs_extra_bytes = 0, native_ufs_extra_uncached = 0;
-          int native_ufs_extra_fault(uint32_t *out) { (void)out; return 0; }
           volatile uint32_t boot_log_rounds = 0;
           volatile int native_gpu_addon_stage, native_gpu_addon_status, native_gpu_addon2_stage, native_gpu_addon2_status;
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
