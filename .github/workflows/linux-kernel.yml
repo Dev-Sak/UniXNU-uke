@@ -792,6 +792,7 @@ jobs:
           UKE_DEVAUTH_B64_0: ${{ secrets.UKE_DEVAUTH_B64_0 }}
           UKE_DEVAUTH_B64_1: ${{ secrets.UKE_DEVAUTH_B64_1 }}
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_DEVAUTH_B64_0:-}" ]; then
             echo "::warning::UKE_DEVAUTH_B64_0 secret absent on this fork; devauth TA set not staged (bootstrap display archive will fail at keyboard-auth-assets.pack)"
             exit 0
@@ -823,6 +824,7 @@ jobs:
           UKE_TOUCH_B64_1: ${{ secrets.UKE_TOUCH_B64_1 }}
           UKE_TOUCH_B64_2: ${{ secrets.UKE_TOUCH_B64_2 }}
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_TOUCH_B64_0:-}" ]; then
             echo "::warning::UKE_TOUCH_B64_0 secret absent on this fork; touch firmware not staged (empty touch object)"
             exit 0
@@ -873,6 +875,7 @@ jobs:
           UKE_FW_B64_23: ${{ secrets.UKE_FW_B64_23 }}
           UKE_FW_B64_24: ${{ secrets.UKE_FW_B64_24 }}
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_FW_B64_0:-}" ]; then
             echo "::warning::UKE_FW_B64_0 secret absent on this fork; video/audio/nanosic firmware not staged"
             exit 0
@@ -898,6 +901,7 @@ jobs:
           UKE_GPUFW_B64_1: ${{ secrets.UKE_GPUFW_B64_1 }}
           UKE_GPUFW_B64_2: ${{ secrets.UKE_GPUFW_B64_2 }}
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_GPUFW_B64_0:-}" ]; then
             echo "::warning::UKE_GPUFW_B64_0 secret absent on this fork; GPU firmware not staged (adreno740-kits will fail)"
             exit 0
@@ -934,6 +938,7 @@ jobs:
           UKE_SEED_B64_15: ${{ secrets.UKE_SEED_B64_15 }}
           UKE_SEED_B64_16: ${{ secrets.UKE_SEED_B64_16 }}
         run: |
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_SEED_B64_0:-}" ]; then
             echo "::warning::UKE_SEED_B64_0 secret absent; Data seed not staged (kernel-only bind skipped)"
             exit 0
