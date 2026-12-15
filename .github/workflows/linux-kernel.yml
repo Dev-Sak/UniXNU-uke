@@ -152,7 +152,16 @@ jobs:
           # Generated-.config appends alone do not reach the kernel env
           # (env derives from the merged fragments+source config).
           printf '%s\n' '# CONFIG_XNU_NATIVE_ARCH_TIMER is not set' >> UniXNU-uke/configs/bootstrap_defconfig
-          tail -3 UniXNU-uke/configs/bootstrap_defconfig
+          # Bootstrap main-pass link (chair macOS attempt-12): patched XNU
+          # objects reference _uke_boot_stage*/_native_source_storage_start
+          # unconditionally, but bootstrap config has NATIVE_UFS=0 +
+          # NATIVE_LEGACY_DISPLAY=0, so build-xnu-4k-baseline.sh never
+          # force-loads libShengUfs.a / libNativeLegacyDisplay.late.a and
+          # the main link dies undefined-symbols. Append =y for both to the
+          # SOURCE bootstrap_defconfig (last-wins over its unset lines):
+          printf '%s\n' 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' \
+                       'CONFIG_XNU_NATIVE_UFS=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          tail -5 UniXNU-uke/configs/bootstrap_defconfig
           # Devauth pin reconcile (runner copy only, chair-verified): the
           # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
           # package/KeyboardAuthFirmware.json pins (other 8 files match);
