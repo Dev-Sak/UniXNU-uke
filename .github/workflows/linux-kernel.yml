@@ -188,6 +188,12 @@ jobs:
           perl -pi -e 's/812970ddc0aaca8e16f8b40a807c548d81ed8a58e650e4fe834e380e7d1da015/4b0ddb87d8f5df4a7bdc881c2947ef87e58c103bd5fa22d1702f6749fec77ef8/g' UniXNU-uke/board.toml
           grep -q '4b0ddb87d8f5df4a7bdc881c2947ef87e58c103bd5fa22d1702f6749fec77ef8' UniXNU-uke/board.toml
           echo "video firmware pin reconciled to tablet set in runner board.toml"
+          # ZAP pin reconcile (runner copies only, january pattern): our
+          # tablet gen71100_zap.mbn sha 27c40173... replaces the upstream
+          # board-author pin 12949928... wherever builders cross-check it.
+          perl -pi -e 's/1294992888e8c7c7fcd8a6d0a672cc666eff3c95e666ce5840db7e03edcc500d/27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee/g' UniXNU-uke/board.toml UniXNU-uke/scripts/data/uke-gpu-inputs.json UniXNU-uke/scripts/prepare-uke-gmu.py UniXNU-uke/proprietary-files.txt
+          grep -q '27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee' UniXNU-uke/board.toml
+          echo "ZAP pin reconciled to tablet set in runner copies"
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -309,6 +315,30 @@ jobs:
           test "$(sha256sum UniXNU-uke/.cache/firmware/uke-audio/fs19xx.fsm | awk '{print $1}')" = "f319e71d60ed19d539296665fa06cc07fbcf93bf82f773c787bed65289129e7b"
           test "$(sha256sum UniXNU-uke/.cache/firmware/nanosic/MCU_Upgrade.bin | awk '{print $1}')" = "b17fa938cf5613dfa550179d6fc40cfbaa831d534a16a22282e2904e845fa7c4"
           echo "video/audio/nanosic firmware staged + sha256 verified"
+
+      - name: Stage GPU firmware (chunked secrets, if present)
+        # build-adreno740-kits hard-fails without uke-gpu/gen71100_gmu.bin
+        # matching its pin (run 49512398290: archive-14 dies
+        # "firmware gen71100_gmu.bin is missing or does not match its pin").
+        # Supply GMU/SQE/ZAP tar.gz in 35940-raw b64 chunks
+        # UKE_GPUFW_B64_0/_1/_2, decoded into the device checkout
+        # .cache/firmware/uke-gpu/ (trees symlink it). ZAP pin reconciled
+        # in Bring-up overrides. Warns and continues if absent.
+        env:
+          UKE_GPUFW_B64_0: ${{ secrets.UKE_GPUFW_B64_0 }}
+          UKE_GPUFW_B64_1: ${{ secrets.UKE_GPUFW_B64_1 }}
+          UKE_GPUFW_B64_2: ${{ secrets.UKE_GPUFW_B64_2 }}
+        run: |
+          if [ -z "${UKE_GPUFW_B64_0:-}" ]; then
+            echo "::warning::UKE_GPUFW_B64_0 secret absent on this fork; GPU firmware not staged (adreno740-kits will fail)"
+            exit 0
+          fi
+          mkdir -p UniXNU-uke/.cache/firmware
+          { printf '%s' "$UKE_GPUFW_B64_0"; printf '%s' "${UKE_GPUFW_B64_1:-}"; printf '%s' "${UKE_GPUFW_B64_2:-}"; } | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-gpu/gen71100_gmu.bin | awk '{print $1}')" = "435c7bac9a328b8a100df930b84b65b4d579e42be44785d0e60e3729291bb864"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-gpu/gen71100_sqe.fw | awk '{print $1}')" = "b6df660d109504dbea5a266910b037a33d893a11c6de52f524a5fd112008c401"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-gpu/gen71100_zap.mbn | awk '{print $1}')" = "27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee"
+          echo "GPU firmware staged + sha256 verified"
 
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
