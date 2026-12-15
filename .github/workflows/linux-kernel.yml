@@ -730,7 +730,7 @@ jobs:
           """Package A bring-up: compile drivers/ShengUfs/NativeUfs.cpp via
           iokit compile-record replay, WITHOUT NATIVE_VERIFIED_BLOCK defines,
           archive to build/sheng-ufs/libShengUfs.a (baseline force-load path)."""
-          import hashlib, json, os, subprocess
+          import hashlib, json, os, re, subprocess
           from pathlib import Path
           ROOT = Path(__file__).resolve().parents[1]
           # The tree does not link drivers/ShengUfs when component:ShengUfs is
@@ -770,31 +770,36 @@ jobs:
           tc = os.environ.get('UNIXNU_TOOLCHAIN', '/opt/unixnu-linux')
           if not Path(command[0]).exists():
               command[0] = str(Path(tc) / 'llvm/bin/clang++')
-          def run_compile(cmd):
-              result = subprocess.run(cmd, cwd=record['directory'], capture_output=True, text=True, timeout=300)
-              return result
-
-          crash_text = ''
-          result = run_compile(command)
-          attempt = 1
-          if result.returncode:
+          variants = [
+              [],
+              ['-O1', '-w', '-fno-sanitize=signed-integer-overflow', '-fno-sanitize-minimal-runtime'],
+              ['-O0', '-w', '-fno-sanitize=signed-integer-overflow', '-fno-sanitize-minimal-runtime'],
+          ]
+          crash_re = re.compile(r'error|Error|Assertion|assert|Stack dump|PLEASE|failed due to signal|Segmentation|clang version')
+          log_path = OUT / 'NativeUfs-compile.log'
+          result = None
+          attempt = 0
+          for extra in variants:
+              attempt += 1
+              result = subprocess.run(command + extra, cwd=record['directory'], capture_output=True, text=True, timeout=300)
               output = (result.stderr or '') + (result.stdout or '')
-              crash_text = '\n'.join(output.splitlines()[:40])
-              print(f'attempt 1 failed rc={result.returncode}; first 40 lines of output:')
-              print(crash_text)
-              if 'failed due to signal' in output:
-                  # Assertions-build crashes are often optimizer/sanitizer
-                  # interactions; -O1 keeps the code valid (last-wins).
-                  simplified = command + ['-O1', '-fno-sanitize=signed-integer-overflow', '-fno-sanitize-minimal-runtime']
-                  print('compiler crash detected; retrying ONCE with simplified flags')
-                  result = run_compile(simplified)
-                  attempt = 2
-                  if result.returncode:
-                      print('attempt 2 also failed rc=', result.returncode)
-                      print('\n'.join(((result.stderr or '') + (result.stdout or '')).splitlines()[:40]))
-          print(f'NativeUfs compile {"OK" if result.returncode == 0 else "FAILED"} on attempt {attempt}')
-          if result.returncode:
-              raise SystemExit(f'NativeUfs compile failed rc {result.returncode}')
+              log_path.write_text(f'attempt {attempt} extra={extra}\n' + output)
+              if result.returncode == 0:
+                  print(f'NativeUfs compile OK on attempt {attempt} (extra flags: {extra or "none"})')
+                  break
+              print(f'attempt {attempt} failed rc={result.returncode} (extra flags: {extra or "none"})')
+              filtered = [line for line in output.splitlines() if crash_re.search(line)]
+              for line in filtered[:25]:
+                  print(line)
+              print('--- last 20 lines ---')
+              for line in output.splitlines()[-20:]:
+                  print(line)
+              print(f'--- full output: {log_path} ---')
+          if result is None or result.returncode:
+              output = ((result.stderr or '') + (result.stdout or '')) if result else ''
+              for line in [l for l in output.splitlines() if crash_re.search(l)][:25]:
+                  print(f'::error::NativeUfs compile: {line}')
+              raise SystemExit(f'NativeUfs compile failed on all {attempt} attempts')
           archive = OUT / 'libShengUfs.a'; archive.unlink(missing_ok=True)
           ar = Path(tc) / 'CommandLineTools/usr/bin/ar'
           if not ar.exists(): ar = Path(tc) / 'llvm/bin/llvm-ar'
@@ -1110,7 +1115,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           BOOTWORK="out/$BOARDNAME/$OSSEG/bootstrap"
           FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke
@@ -1274,7 +1280,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           WORKTREE="out/$BOARDNAME/$OSSEG/$STEM/tree"
           mkdir -p "$WORKTREE/build/display-analysis"
           WORKTREE="$WORKTREE" python3 - <<'PY'
@@ -1290,7 +1297,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           workspace="out/$BOARDNAME/$OSSEG/$STEM/tree"
           BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
           # Assemble this (userland) tree explicitly on a cold runner, then
@@ -1373,7 +1381,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
           grep -nE 'LEGACY_DISPLAY|NATIVE_UFS|BUILD_ARCHIVES|CORECRYPTO14' "$FULLWORK/.config" | tail -8 || true
@@ -1435,7 +1444,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           cfg="$FULLWORK/.config"
           macho="$FULLWORK/kernel/kernel.macho"
@@ -1480,7 +1490,8 @@ jobs:
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
-          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
+          test -f ../UniXNU-uke/board.toml || { echo "::error::../UniXNU-uke/board.toml not found"; exit 1; }
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
           FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           mkdir -p ../artifacts
           if [ -f "$FULLWORK/kernel/kernel.macho" ]; then
@@ -1511,6 +1522,7 @@ jobs:
           test -n "${GH_PAT_PRIVATE:-}" || { echo "::error::repo secret GH_PAT_PRIVATE is empty on this fork"; exit 1; }
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          test -f UniXNU-uke/board.toml || { echo "::error::UniXNU-uke/board.toml not found"; exit 1; }
           BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['name'])")
           FULLWORK="UniXNU/out/$BOARDNAME/$OSSEG/$STEM"
           test -f "$FULLWORK/kernel/kernel.macho"
