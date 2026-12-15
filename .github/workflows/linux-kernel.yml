@@ -205,6 +205,15 @@ jobs:
           # ARM_DT_PLATFORM=y too (archive built, timer unset already set).
           printf '%s\n' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_ARM_DT_PLATFORM=y' 'CONFIG_XNU_NATIVE_UFS=y' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -3 UniXNU-uke/configs/bootstrap_defconfig
+          # UkeLastLog.c compile fix (run 49559439603, archive-07 boot-log):
+          # its extern declarations for these sit inside
+          # #if defined(UKE_SOURCE_STORAGE_LOG) (:33-96) while the uses at
+          # :501/:505/:581/:582 are outside it; the source-storage builder
+          # passes -DUKE_SOURCE_STORAGE_LOG=1 (build-sheng-source-storage.py
+          # :236) but build-boot-log.py does not. Hoist the declarations
+          # (extern only, no definitions -> no duplicate symbols):
+          perl -0pi -e 's/(#include <IOKit\/IOLib\.h>\n)/$1extern uint32_t ml_outside_memory_pages, ml_outside_memory_refused;\nextern volatile uint64_t native_adreno_pool_scrubbing[16][2];\nextern char boot_log_autoreset_text[200];\n/' UniXNU-uke/package/UkeLastLog.c
+          grep -n "native_adreno_pool_scrubbing\[16\]\[2\]\|boot_log_autoreset_text\[200\]\|ml_outside_memory_pages, ml_outside_memory_refused" UniXNU-uke/package/UkeLastLog.c | head -6
           # Same cold-archive constraint for the userland (STEM) build: its
           # defconfig sets NATIVE_UFS=y, whose gate test-fails on the missing
           # libShengUfs.a. Append the unset to the SOURCE userland defconfig
