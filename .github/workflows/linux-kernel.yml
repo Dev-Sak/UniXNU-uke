@@ -167,6 +167,19 @@ jobs:
           BOOTWORK="out/uke/$OSSEG/bootstrap"
           FULLWORK="out/uke/$OSSEG/$STEM"
           ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke
+          # Cold-tree fragment leak (run 49477533682): schema-2 defconfig merges
+          # arch/os fragments BEFORE the device defconfig, and
+          # bootstrap_defconfig unsets ARMCPU + the archives but NOT
+          # CONFIG_XNU_NATIVE_ARCH_TIMER / CONFIG_XNU_BUILD_ARCHIVES, so the
+          # arm64e fragment's =y values leak into the generated .config. On a
+          # cold tree the driver's internal bootstrap pass then fails
+          # build-xnu-4k-baseline.sh's gate: "Architectural timer entry
+          # requires the actual ArmCpu interrupt provider" (timer=1, armcpu=0);
+          # cached macOS out/ trees skip that pass and mask this. Restoring
+          # the bootstrap intent (archives off, timer follows ARMCPU=off):
+          printf '%s\n' '# CONFIG_XNU_BUILD_ARCHIVES is not set' \
+                       '# CONFIG_XNU_NATIVE_ARCH_TIMER is not set' >> "$BOOTWORK/.config"
+          grep -E 'CONFIG_XNU_(BUILD_ARCHIVES|NATIVE_ARCH_TIMER|ARMCPU)[ =]' "$BOOTWORK/.config" || true
           ./unixnu build kernel -D ../UniXNU-uke
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
