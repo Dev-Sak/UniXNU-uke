@@ -361,6 +361,51 @@ jobs:
           assert not unexpected, f'unexpected board changes: {unexpected}'
           print(f'QEMU board overlay applied: {len(sets)} sets, {len(DELETE)} deletes, {sum(SECTIONS.values())} sections')
           PY
+          # Baseline bring-up patches for the QEMU path: the same OWNER
+          # exemption/stamp/OSKext/dup-audit block the hardware path runs
+          # below (kept byte-identical there). The verified owner chain stays
+          # off, but OWNER_CACHE_MOUNT/STARTUP and OWNER_DATA_MOUNT run under
+          # XNU_BRINGUP_OWNER_CACHE.
+          cp UniXNU-uke/scripts/ci-check-loaded-archive-dups.py UniXNU-uke/scripts/check-loaded-archive-dups.py
+          cp UniXNU-uke/scripts/check-loaded-archive-dups.py UniXNU/scripts/check-loaded-archive-dups.py
+          test -f UniXNU/scripts/check-loaded-archive-dups.py
+          # OWNER gates exempt under BRINGUP_OWNER_CACHE + kern_exec flag +
+          # DATA stamp identity + prelinked OSKext -U (crypto pair, userland):
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU/scripts/build-xnu-4k-baseline.sh')
+          t = p.read_text()
+          def rep(old, new, cnt=1):
+              global t
+              c = t.count(old)
+              assert c == cnt, (old[:70], c)
+              t = t.replace(old, new)
+          rep('if [ "$OWNER_CACHE_MOUNT" = 1 ] && [ "$OWNER_ROOT_TRUST" != 1 ]; then',
+              'if [ "$OWNER_CACHE_MOUNT" = 1 ] && [ "$OWNER_ROOT_TRUST" != 1 ] && [ "${XNU_BRINGUP_OWNER_CACHE:-0}" != 1 ]; then')
+          rep('if [ "$OWNER_DATA_MOUNT" = 1 ] && [ "$OWNER_BOOT_MANIFEST" != 1 ]; then',
+              'if [ "$OWNER_DATA_MOUNT" = 1 ] && [ "$OWNER_BOOT_MANIFEST" != 1 ] && [ "${XNU_BRINGUP_OWNER_CACHE:-0}" != 1 ]; then')
+          rep('-DXNU_OWNER_UNION_SYSTEMOS=$OWNER_UNION_SYSTEMOS -include $OWNER_DATA_HEADER',
+              '-DXNU_OWNER_UNION_SYSTEMOS=$OWNER_UNION_SYSTEMOS -DXNU_BRINGUP_OWNER_CACHE=${XNU_BRINGUP_OWNER_CACHE:-0} -include $OWNER_DATA_HEADER')
+          rep('"$OWNER_DATA_MOUNT:$NATIVE_RAM_BLOCK:${XNU_OWNER_CACHE_VOLUME_UUID:-}:${XNU_OWNER_ROOT_VOLUME_UUID:-}:${XNU_OWNER_APP_VOLUME_UUID:-}"',
+              '"$OWNER_DATA_MOUNT:$NATIVE_RAM_BLOCK:${XNU_OWNER_CACHE_VOLUME_UUID:-}:${XNU_OWNER_ROOT_VOLUME_UUID:-}:${XNU_OWNER_APP_VOLUME_UUID:-}:${XNU_OWNER_DATA_VOLUME_UUID:-}"', cnt=2)
+          rep('EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")',
+              'EXTRA_MAKE_ARGS+=("prng_random.o_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14" "OSKext.cpo_CFLAGS_ADD=-UXNU_SOURCE_CORECRYPTO14")')
+          # OWNER_CACHE stamp identity: a cached kern_exec.o built WITHOUT
+          # -DXNU_BRINGUP_OWNER_CACHE must not be reused after flips (:525/:527).
+          rep('"$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP"',
+              '"$OWNER_CACHE_MOUNT:$OWNER_CACHE_STARTUP:${XNU_BRINGUP_OWNER_CACHE:-0}"', cnt=2)
+          rep('  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")',
+              '  test -f "$ROOT/scripts/check-loaded-archive-dups.py"\n  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
+          rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
+              'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
+          p.write_text(t)
+          print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
+          PY
+          # The defconfig carries the bring-up switch; keep this append as a
+          # guard when dispatching against an older checkout.
+          if ! grep -qx 'CONFIG_XNU_BRINGUP_OWNER_CACHE=y' UniXNU-uke/configs/$DEFCONFIG_NAME; then
+            printf '%s\n' 'CONFIG_XNU_BRINGUP_OWNER_CACHE=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          fi
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml

@@ -6,14 +6,12 @@
 #   * VirtIO MMIO block and console, no UFS and no source storage
 #   * RamBlock for the Data seed, owned legacy display over QEMU ramfb,
 #     no Adreno GPU
-# The owner chain is the full owned set, as in uke-full-plus_defconfig (the
-# CPU baseline leaves the verified-root probe, root audit/trust and boot
-# manifest off). Its build-time dependency closure
-# (scripts/build-xnu-4k-baseline.sh:307-311, 398-401, 432-435) needs the
-# verified-root probe, owner root audit/trust and the boot manifest; the
-# VirtIO block transport supplies the "actual mounted-media binding and
-# verified block storage" that owner root trust requires (line 307-311).
-# The board overlay is docs/qemu-board-overlay.toml.
+# Owner bring-up follows uke-userland_defconfig: XNU_BRINGUP_OWNER_CACHE
+# exempts the SystemOS owner-cache mount and the scratch Data mount from the
+# verified-root/audit/trust/boot-manifest chain, whose signed policy inputs
+# only a device run or the target-volume DMGs can produce. The workflow's
+# QEMU branch applies the same baseline OWNER exemption patches as the
+# hardware path. The board overlay is docs/qemu-board-overlay.toml.
 
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_BRINGUP_OWNER_CACHE=y
@@ -41,13 +39,15 @@ CONFIG_XNU_NATIVE_VIRTIO_BLOCK=y
 CONFIG_XNU_NATIVE_VIRTIO_CONSOLE=y
 CONFIG_XNU_NATIVE_RAM_BLOCK=y
 
-# Owner chain, kept from the CPU baseline.
-CONFIG_XNU_VERIFIED_ROOT_PROBE=y
-CONFIG_XNU_OWNER_ROOT_AUDIT=y
-CONFIG_XNU_OWNER_ROOT_TRUST=y
+# Owner bring-up, matching uke-userland_defconfig: the verified-root chain
+# stays off (its signed policy inputs are absent on cold CI), while the
+# bring-up owner cache mounts SystemOS and the scratch Data volume.
+# CONFIG_XNU_VERIFIED_ROOT_PROBE is not set
+# CONFIG_XNU_OWNER_ROOT_AUDIT is not set
+# CONFIG_XNU_OWNER_ROOT_TRUST is not set
 CONFIG_XNU_OWNER_CACHE_MOUNT=y
 CONFIG_XNU_OWNER_CACHE_STARTUP=y
-CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+# CONFIG_XNU_OWNER_BOOT_MANIFEST is not set
 CONFIG_XNU_OWNER_DATA_MOUNT=y
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
 # Union composition requires the ordinary path, not the cryptex fallback.
