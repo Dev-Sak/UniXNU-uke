@@ -133,6 +133,20 @@ jobs:
           p.write_text(text)
           print('owner gates exempted under XNU_BRINGUP_OWNER_CACHE')
           PY
+          # The scratch-Data mount in kern_exec.c still carries an #error when
+          # the authenticated original OS startup path is off. This comparison
+          # build is never booted: neutralize the guard in the bring-up patch
+          # (same hunk shape, one line replaced).
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/patches/xnu/zzzz-offline-owner-systemos-bringup.patch')
+          text = p.read_text()
+          old = ('+#if (!defined(XNU_OWNER_BOOT_MANIFEST) || !XNU_OWNER_BOOT_MANIFEST) && '
+                 '!(defined(XNU_BRINGUP_OWNER_CACHE) && XNU_BRINGUP_OWNER_CACHE)\n')
+          assert text.count(old) == 1, text.count(old)
+          p.write_text(text.replace(old, '+#if 0\n'))
+          print('scratch-Data #error neutralized in the bring-up patch')
+          PY
 
       - name: Configure and assemble the uke tree
         working-directory: UniXNU
@@ -161,6 +175,9 @@ jobs:
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
           LOGS="UniXNU/out/uke/$OSSEG/uke-userland/logs"
           if [ ! -d "$LOGS" ]; then echo "no logs at $LOGS"; exit 0; fi
+          TREE="UniXNU/out/uke/$OSSEG/uke-userland/tree"
+          echo "===== tree kern_exec CFLAGS"
+          grep -o 'kern_exec.o_CFLAGS_ADD=[^"]*' "$TREE/scripts/build-xnu-4k-baseline.sh" 2>/dev/null | head -1 || true
           for f in "$LOGS"/*.log; do
             [ -f "$f" ] || continue
             echo "===== $f ($(wc -l < "$f") lines)"
