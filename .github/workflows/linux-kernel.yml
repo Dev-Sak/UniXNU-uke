@@ -1425,12 +1425,6 @@ jobs:
           test -f "$FULLWORK/kernel/kernel.json"
           SHA=$(sha256sum "$FULLWORK/kernel/kernel.macho" | awk '{print $1}')
           echo "kernel.macho sha256: $SHA"
-          DEST="$RUNNER_TEMP/private-push"
-          rm -rf "$DEST"
-          git clone --depth 1 --branch main "https://x-access-token:${GH_PAT_PRIVATE}@github.com/Dev-Sak/unixnu-uke-private.git" "$DEST"
-          cd "$DEST"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
           # Pair the real kernel.json with the delivered kernel bytes.
           python3 - "$FULLWORK/kernel/kernel.json" "$SHA" <<'PY'
           import json, sys
