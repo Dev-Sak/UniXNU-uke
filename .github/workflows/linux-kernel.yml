@@ -503,11 +503,14 @@ jobs:
               '  test -f "$ROOT/scripts/check-loaded-archive-dups.py"\n  python3 "$ROOT/scripts/check-loaded-archive-dups.py" $KERNEL_EXTRA_ARCHIVES\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$KERNEL_EXTRA_ARCHIVES")')
           rep('rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"',
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
+          rep('EXTRA_MAKE_ARGS+=("start.o_SFLAGS_ADD=-DXNU_NATIVE_ARCH_TIMER=$NATIVE_ARCH_TIMER")',
+              'EXTRA_MAKE_ARGS+=("start.o_SFLAGS_ADD=-DXNU_NATIVE_ARCH_TIMER=$NATIVE_ARCH_TIMER")\nif [ "${XNU_PL011_UART:-0}" = 1 ]; then EXTRA_MAKE_ARGS+=("pe_serial.o_CFLAGS_ADD=-DPL011_UART"); fi')
           rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then',
               'echo "LINK ENV: CORECRYPTO=${XNU_SOURCE_CORECRYPTO14:-0} BOOTSTRAP=$BOOTSTRAP LEGACY=${XNU_NATIVE_LEGACY_DISPLAY:-0} EXTRA_LD=[${XNU_EXTRA_LD_ARCHIVES:-}]"\nif [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
+          test "$(grep -c 'XNU_PL011_UART' UniXNU/scripts/build-xnu-4k-baseline.sh)" = "1" || { echo "::error::PL011_UART per-object patch missing"; exit 1; }
           # The defconfig carries the bring-up switch; keep this append as a
           # guard when dispatching against an older checkout.
           if ! grep -qx 'CONFIG_XNU_BRINGUP_OWNER_CACHE=y' UniXNU-uke/configs/$DEFCONFIG_NAME; then
@@ -529,6 +532,10 @@ jobs:
           int sheng_boot_watchdog_policy(void *process, uint64_t scratch) { (void)process; (void)scratch; return 0; }
           EOF
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
+          # PL011 console: pe_serial.c compiles the arm,pl011 entry only under
+          # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
+          # and BCM2837.h does not. Map it to the per-object CFLAG below.
+          printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' >> UniXNU-uke/configs/bootstrap_defconfig
@@ -1255,6 +1262,7 @@ jobs:
           timer = cfg.get('XNU_NATIVE_ARCH_TIMER', False)
           assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
           assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
+          assert cfg.get('XNU_PL011_UART', False) is True, f'QEMU PL011_UART={cfg.get("XNU_PL011_UART", False)}'
           print(f'QEMU bootstrap timer gate OK: ARMCPU={armcpu} TIMER={timer}')
           PY
           fi
