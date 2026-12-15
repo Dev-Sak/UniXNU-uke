@@ -1229,15 +1229,16 @@ jobs:
 
       - name: Restore the Ath12kWifi deps cache
         # The locked linux/freebsd/supplicant sources are a ~90MB+ clone that
-        # fetch-sources.py only does once; cache them across runs. Key hashes
-        # the module's source-lock.json (present after the feeds checkout);
-        # the FreeBSD pre-seed guard sees deps/freebsd/.git and validates the
+        # fetch-sources.py only does once; cache them across runs. The feeds
+        # clone dir is named after the URL stem (feeds.py: Ath11kWifi-<8hex>),
+        # and the key hashes the committed feeds.toml pin (out/feeds does not
+        # exist at restore time, so hashFiles on it would be empty). The
+        # FreeBSD pre-seed guard sees deps/freebsd/.git and validates the
         # locked revision instead of cloning.
         uses: actions/cache/restore@v4
         with:
-          path: UniXNU/out/feeds/Ath12kWifi-*/deps
-          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU/out/feeds/Ath12kWifi-*/tools/source-lock.json') }}
-          restore-keys: athdeps-${{ runner.os }}-
+          path: UniXNU/out/feeds/Ath11kWifi-*/deps
+          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU-uke/feeds.toml') }}
 
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
@@ -1791,8 +1792,8 @@ jobs:
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: UniXNU/out/feeds/Ath12kWifi-*/deps
-          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU/out/feeds/Ath12kWifi-*/tools/source-lock.json') }}
+          path: UniXNU/out/feeds/Ath11kWifi-*/deps
+          key: athdeps-${{ runner.os }}-${{ hashFiles('UniXNU-uke/feeds.toml') }}
 
       - name: Note (no public artifact)
         if: always()
