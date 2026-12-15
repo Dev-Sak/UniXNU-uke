@@ -613,7 +613,6 @@ jobs:
           uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
           int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; if (scsi_status) *scsi_status = 0xffff; return -1; }
           void native_source_storage_start(void) {}
-          int native_verified_block_manifest_sha384(unsigned long device, const char *uuid, unsigned char *digest) { (void)device; (void)uuid; if (digest) { int i; for (i = 0; i < 48; i++) digest[i] = 0; } return 0; }
           volatile uint32_t native_ufs_msi_iova = 0;
           int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
           int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
@@ -624,9 +623,6 @@ jobs:
           uint8_t *native_ufs_extra_va = 0;
           volatile uint32_t native_ufs_extra_iova = 0, native_ufs_extra_bytes = 0, native_ufs_extra_uncached = 0;
           int native_ufs_extra_fault(uint32_t *out) { (void)out; return 0; }
-          volatile uint32_t native_ufs_dpu_state = 0;
-          volatile uint32_t native_ufs_dpu_smmu[24] = {};
-          volatile uint32_t native_ufs_dpu_check[8] = {};
           volatile uint32_t boot_log_rounds = 0;
           volatile int native_gpu_addon_stage, native_gpu_addon_status, native_gpu_addon2_stage, native_gpu_addon2_status;
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
@@ -747,7 +743,6 @@ jobs:
           uint32_t uke_ufs_dpu_map_external(unsigned slot, const uint64_t *pages, unsigned count) { (void)slot; (void)pages; (void)count; return 0; }
           int native_ufs_rpmb_scsi(const uint8_t *cdb, uint32_t cdb_len, int direction, void *buf, uint32_t bytes, uint32_t *scsi_status) { (void)cdb; (void)cdb_len; (void)direction; (void)buf; (void)bytes; if (scsi_status) *scsi_status = 0xffff; return -1; }
           void native_source_storage_start(void) {}
-          int native_verified_block_manifest_sha384(unsigned long device, const char *uuid, unsigned char *digest) { (void)device; (void)uuid; if (digest) { int i; for (i = 0; i < 48; i++) digest[i] = 0; } return 0; }
           volatile uint32_t native_ufs_msi_iova = 0;
           int native_ufs_part_read(uint32_t lun, uint64_t lba, uint32_t blocks, void *dst) { (void)lun; (void)lba; (void)blocks; (void)dst; return 0; }
           int native_ufs_part_find(const char *name, uint32_t *lun, uint64_t *first, uint64_t *blocks) { (void)name; (void)lun; (void)first; (void)blocks; return 0; }
@@ -758,9 +753,6 @@ jobs:
           uint8_t *native_ufs_extra_va = 0;
           volatile uint32_t native_ufs_extra_iova = 0, native_ufs_extra_bytes = 0, native_ufs_extra_uncached = 0;
           int native_ufs_extra_fault(uint32_t *out) { (void)out; return 0; }
-          volatile uint32_t native_ufs_dpu_state = 0;
-          volatile uint32_t native_ufs_dpu_smmu[24] = {};
-          volatile uint32_t native_ufs_dpu_check[8] = {};
           volatile uint32_t boot_log_rounds = 0;
           volatile int native_gpu_addon_stage, native_gpu_addon_status, native_gpu_addon2_stage, native_gpu_addon2_status;
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
