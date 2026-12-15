@@ -760,13 +760,19 @@ jobs:
               elif not arg.startswith('-W'):
                   command.append(arg)
               i += 1
-          command += ['-mgeneral-regs-only', '-I' + str(SRC.parent)]
-          # Public storage headers: kernel.py runs prepare-storage-headers.py
-          # (default output build/storage-abi) before the archive builders.
-          command.append('-I' + str(ROOT / 'build/storage-abi/include'))
+          # Include list copied VERBATIM from the verified source-storage
+          # builder (build-sheng-source-storage.py:231-232), which compiles
+          # this identical file successfully; .cache/xnu-work/osfmk provides
+          # kern/ast.h and friends. Absolute where the original is relative.
+          command += ['-mgeneral-regs-only',
+                      '-I' + str(SRC.parent),
+                      '-I' + str(ROOT / 'build/storage-abi/include'),
+                      '-I' + str(ROOT / 'kits/VerifiedRoot/include'),
+                      '-I' + str(ROOT / 'drivers/VirtioMmioBlock'),
+                      '-I' + str(ROOT / '.cache/xnu-work/osfmk')]
           hdr = ROOT / 'build/sheng-source-storage/headers'
-          if hdr.is_dir():
-              command.append('-I' + str(hdr))
+          if (hdr / 'include').is_dir():
+              command.append('-I' + str(hdr / 'include'))
           tc = os.environ.get('UNIXNU_TOOLCHAIN', '/opt/unixnu-linux')
           if not Path(command[0]).exists():
               command[0] = str(Path(tc) / 'llvm/bin/clang++')
