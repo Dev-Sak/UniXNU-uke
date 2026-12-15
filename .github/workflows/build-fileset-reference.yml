@@ -155,6 +155,18 @@ jobs:
           echo "unixnu build kernel exit=$ec (archives are checked in the next step)"
           df -h "$GITHUB_WORKSPACE" / || df -h
 
+      - name: Dump the kernel and archive logs (diagnostic)
+        if: always()
+        run: |
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          LOGS="UniXNU/out/uke/$OSSEG/uke-userland/logs"
+          if [ ! -d "$LOGS" ]; then echo "no logs at $LOGS"; exit 0; fi
+          for f in "$LOGS"/*.log; do
+            [ -f "$f" ] || continue
+            echo "===== $f ($(wc -l < "$f") lines)"
+            tail -80 "$f"
+          done
+
       - name: Build the fileset reference (build-fileset-reference-27.py)
         working-directory: UniXNU
         run: |
