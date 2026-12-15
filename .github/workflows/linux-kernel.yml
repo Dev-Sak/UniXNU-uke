@@ -141,6 +141,18 @@ jobs:
           if grep -q '^CONFIG_XNU_SOURCE_STORAGE=y' UniXNU-uke/configs/*_defconfig; then
             echo "::error::CONFIG_XNU_SOURCE_STORAGE=y still present in defconfigs"; exit 1
           fi
+          # Robust cold-bootstrap fix (chair-verified on macOS): append ONLY
+          # the timer unset to the SOURCE bootstrap_defconfig so it lands
+          # after the arch/os fragments in every generated .config and wins
+          # over the fragment TIMER=y leak (timer=1 with ARMCPU=0 fails
+          # build-xnu-4k-baseline.sh's gate on a cold tree). Do NOT unset
+          # BUILD_ARCHIVES: the leaked =y is load-bearing here -- archives
+          # run during the bootstrap pass and satisfy link symbols (with
+          # archives off the bootstrap link fails undefined symbols).
+          # Generated-.config appends alone do not reach the kernel env
+          # (env derives from the merged fragments+source config).
+          printf '%s\n' '# CONFIG_XNU_NATIVE_ARCH_TIMER is not set' >> UniXNU-uke/configs/bootstrap_defconfig
+          tail -3 UniXNU-uke/configs/bootstrap_defconfig
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -167,19 +179,25 @@ jobs:
           BOOTWORK="out/uke/$OSSEG/bootstrap"
           FULLWORK="out/uke/$OSSEG/$STEM"
           ./unixnu defconfig bootstrap_defconfig -D ../UniXNU-uke
-          # Cold-tree fragment leak (run 49477533682): schema-2 defconfig merges
-          # arch/os fragments BEFORE the device defconfig, and
-          # bootstrap_defconfig unsets ARMCPU + the archives but NOT
-          # CONFIG_XNU_NATIVE_ARCH_TIMER / CONFIG_XNU_BUILD_ARCHIVES, so the
-          # arm64e fragment's =y values leak into the generated .config. On a
-          # cold tree the driver's internal bootstrap pass then fails
-          # build-xnu-4k-baseline.sh's gate: "Architectural timer entry
-          # requires the actual ArmCpu interrupt provider" (timer=1, armcpu=0);
-          # cached macOS out/ trees skip that pass and mask this. Restoring
-          # the bootstrap intent (archives off, timer follows ARMCPU=off):
-          printf '%s\n' '# CONFIG_XNU_BUILD_ARCHIVES is not set' \
-                       '# CONFIG_XNU_NATIVE_ARCH_TIMER is not set' >> "$BOOTWORK/.config"
+          # Cold-tree fragment leak (runs 49477533682/49482874668): the timer
+          # unset now lives in the SOURCE bootstrap_defconfig (Bring-up
+          # overrides step), so the merged config generated above already
+          # carries it after the fragment TIMER=y. No generated-.config
+          # appends here: they do not reach the kernel env, and unsetting
+          # BUILD_ARCHIVES here would break the bootstrap link (archives
+          # must run in this pass). Diagnostic only:
           grep -E 'CONFIG_XNU_(BUILD_ARCHIVES|NATIVE_ARCH_TIMER|ARMCPU)[ =]' "$BOOTWORK/.config" || true
+          # GMU headers (chair-verified, macOS attempt-4): with the timer gate
+          # passed, the bootstrap archives reach build-adreno740-kits, which
+          # needs build/sheng-gmu/ShengGmuSource.h. prepare-uke-gmu.py SKIPS
+          # generation unless XNU_NATIVE_ADRENO=1 or --force, and bootstrap
+          # has ADRENO=0 -- December passed only via cached headers. Assemble
+          # the tree, then force-generate into it (ROOT=tree via __file__).
+          # The full/userland build needs no force (ADRENO=y there).
+          ./unixnu tree -D ../UniXNU-uke
+          test -f "$BOOTWORK/tree/scripts/prepare-uke-gmu.py"
+          python3 "$BOOTWORK/tree/scripts/prepare-uke-gmu.py" --force
+          test -f "$BOOTWORK/tree/build/sheng-gmu/ShengGmuSource.h"
           ./unixnu build kernel -D ../UniXNU-uke
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
