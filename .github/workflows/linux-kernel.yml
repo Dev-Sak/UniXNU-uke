@@ -801,21 +801,41 @@ jobs:
           test "$(grep -c "ShengHidInput selected but build" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)" = "1" || { echo "::error::HID require patch did not apply"; exit 1; }
           # boot-log include set (chair, run 49595354434): BootReset.c
           # includes <kern/sched.h> which lives in .cache/xnu-work/osfmk,
-          # but the replayed kern_exec record's -I set lacks osfmk. Append
-          # ABSOLUTE osfmk+bsd includes (the compiler runs with cwd=the
-          # record directory, so relative -I never resolves). Idempotent for
-          # flags already present; duplicates are harmless.
+          # but the replayed kern_exec record's -I set lacks it. Append an
+          # ABSOLUTE bsd include (compiler cwd = record directory, so relative
+          # -I never resolves). Do NOT add osfmk: the raw internal header
+          # (kern/sched.h) needs full kernel context and breaks the compile.
           python3 - <<'PY'
           from pathlib import Path
           p = Path('UniXNU-uke/scripts/build-boot-log.py')
           source = p.read_text()
           old = "command += ['-mgeneral-regs-only', '-Wall', '-Wextra', '-Werror']"
           assert source.count(old) == 1, source.count(old)
-          new = old[:-1] + ", '-I', str(ROOT / '.cache/xnu-work/osfmk'), '-I', str(ROOT / '.cache/xnu-work/bsd')]"
+          new = old[:-1] + ", '-I', str(ROOT / '.cache/xnu-work/bsd')]"
           p.write_text(source.replace(old, new))
           PY
-          grep -q "str(ROOT / '.cache/xnu-work/osfmk')" UniXNU-uke/scripts/build-boot-log.py || { echo "::error::boot-log include patch did not apply"; exit 1; }
+          grep -q "str(ROOT / '.cache/xnu-work/bsd')" UniXNU-uke/scripts/build-boot-log.py || { echo "::error::boot-log include patch did not apply"; exit 1; }
           python3 -m py_compile UniXNU-uke/scripts/build-boot-log.py || { echo "::error::build-boot-log.py does not parse after include patch"; exit 1; }
+          # BootReset.c (verifier/run 49621455476): the osfmk include made
+          # the raw kern/sched.h fail ('unknown type name ast_t') and the
+          # real fix is to not include it. Remove it and declare the one
+          # symbol it was providing that BootReset.c uses (ml_io_unmap,
+          # osfmk/machine/machine_routines.h signature):
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/package/BootReset.c')
+          source = p.read_text()
+          inc = '#include <kern/sched.h>\n'
+          assert source.count(inc) == 1, source.count(inc)
+          source = source.replace(inc, '')
+          anchor = 'extern vm_offset_t ml_io_map_unmappable(vm_offset_t phys_addr, vm_size_t size, uint32_t flags);\n'
+          assert source.count(anchor) == 1, source.count(anchor)
+          source = source.replace(anchor, anchor + 'extern void ml_io_unmap(vm_offset_t virt, vm_size_t size);\n')
+          p.write_text(source)
+          print('BootReset.c: sched.h removed, ml_io_unmap declared')
+          PY
+          grep -q '#include <kern/sched.h>' UniXNU-uke/package/BootReset.c && { echo "::error::sched.h still in BootReset.c"; exit 1; }
+          grep -q 'extern void ml_io_unmap(vm_offset_t virt, vm_size_t size);' UniXNU-uke/package/BootReset.c || { echo "::error::ml_io_unmap extern missing"; exit 1; }
           # TM pin provenance (chair): proprietary-files.txt:11 pins
           # 12ce2693... for the TM blob but our unit's ODM file hashes
           # 0e68bebf... (harvested twice via root shell) - reconcile the
