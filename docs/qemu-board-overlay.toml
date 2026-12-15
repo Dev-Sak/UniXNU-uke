@@ -1,0 +1,119 @@
+# QEMU armvirt board overlay for a COPY of device/board.toml.
+#
+# Apply by editing the copy: replace each section below, delete the keys marked
+# DELETE, keep every other section of the uke board unchanged (schema_version,
+# [userdata] windows, [kernel.prelink], [root], [ipsw.sha256], [firmware], ...).
+# This is a design artifact in the sandbox; the uke originals stay untouched.
+#
+# The device tree of the kernel payload is NOT generated from [device_tree] on
+# this board: the run harness calls dt/make-dt-qemu.py (the QEMU entry
+# generator) with the arguments in dt/gen-dt.sh. [payload.adt] below only
+# carries the identity inputs that the build driver reads in format 2.
+
+schema_version = 2
+
+[board]
+name = "qemu-armvirt"
+soc = "QEMU"
+soc_source = "qemu-virt"
+os_profile = "ipados-27.0.1-24A446"
+description = "QEMU virt (cortex-a710, GICv3, ramfb)"
+kit = "qemu"
+
+# Hardware components of the uke board are replaced by the QEMU set. The
+# GPU/UFS/HID/Wi-Fi/PMGR components and Sm7675Platform are not selected.
+[components]
+include = [
+  "ArmVirtPlatform", "ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot",
+  "AppleKeyStoreState", "GopFramebuffer", "VirtioMmioBlock", "VirtioMmioConsole",
+  "RamBlock", "VerifiedRoot", "SoftwareAES",
+]
+
+[kernel]
+defconfig = "uke-qemu_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+# Unchanged four-layer series (arch, SoC, OS, device).
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmVirtPlatform",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "component:AppleKeyStoreState",
+  "component:SoftwareAES",
+  "component:VirtioMmioBlock",
+  "component:VirtioMmioConsole",
+  "component:RamBlock",
+  "build-native-legacy-display-27.py",
+]
+
+[payload]
+# Keep: volume, size_mib, compression, panic_screen, skip_setup_tool,
+# trust_cache_sha256, text_fixup_manifest, text_fixups.
+# DELETE for QEMU: ssc_assets, ssc_assets_sha256 (SM8550 SSC firmware).
+# The payload is booted from an ESP: DarwinBoot.efi is a driver on the ESP,
+# not a firmware volume (payload.py:253-254).
+loader = "driver"
+title = "QEMU armvirt: iPadOS 27 userland"
+# QEMU virt RAM starts at 1 GiB; -m 3072 gives one contiguous 3 GiB node.
+dram_base = "0x40000000"
+dram_size = "0xc0000000"
+# Built by make-root-policies.py from the two local APFS windows (RUN-STEPS.md).
+root_policies = "{tree}/build/root-policies.bin"
+kernel_args = [
+  "offline-legacy-gop=1",
+  "offline-legacy-register=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-default-surface=1",
+  "offline-legacy-noconsole=1",
+  "dpu-scanout=0",
+  "fb-gpu=0",
+  "vsync=60",
+  "sheng-aks=1",
+  "uke-aks-wrap=1",
+  "sheng-aks-sls=3",
+  "sheng-disable-watchdogd=1",
+  "serial=3",
+  "-v",
+  "-uketextconsole",
+  "-ukedeferredconsole",
+]
+
+[payload.adt]
+# Format 2 reads unique_chip_id from here (payload.py:183-185); chip_id feeds
+# the identity pair when the format 2 DT generator runs (devicetree.py:314-319).
+# For the make-dt-qemu.py harness pass --unique-chip-id/--chip-id instead.
+unique_chip_id = "required"
+chip_id = "207"
+# DELETE: owned_memory_size, owned_memory_excluded_ranges,
+# owned_memory_outside_ranges, owned_memory_outside_reserved, loader_inputs,
+# packed_data_ramdisk, persistent_data, ipad_identity, root_match_volume_uuid.
+# The uke owned window (0x180000000 = 6 GiB, board.toml:393) cannot fit a 3 GiB VM.
+
+[adt.chosen.bytes]
+# Same 48-byte owner manifest hash as the uke board (board.toml:453). The
+# QEMU DT carries it as /chosen/boot-manifest-hash.
+boot-manifest-hash = "148316f0bb4484b19cda323503ffcb454fcc96d089087cd1f140725337c7cb8c435b86e560c193df76821ca121e262e9"
+# DELETE: owner-boot-manifest-domain (uke owner set) and mac-address-wifi0.
+
+[adt.chosen.u32]
+# DELETE: kernel-ctrr-to-be-enabled, embedded-panic-log-size,
+# display-dot-pitch, display-rotation (uke panel only).
+
+[adt.defaults.u32]
+# Same QEMU identity the make-dt.py fixture writes under /defaults.
+vmm-present = 1
+sleep-disabled = 1
+"kern.maxvnodes" = 32768
+
+[adt.product.string]
+model = "linux,dummy-virt"
+# DELETE: artwork-display-gamut = "sRGB" is optional; keep if QuartzCore needs it.
+
+# DELETE the uke-only ADT sections: [adt.product.u32], [adt.product.bytes],
+# [adt.product.audio.u32], [adt.buttons.*], [adt.pram.bytes],
+# [adt.gmu-memory.bytes], and the [gpu*]/[video.firmware]/[bootimg.dtb_node]
+# sections of the hardware board. [adt.chosen.string] unixnu-driver-args is
+# replaced by the kernel_args above.
