@@ -236,6 +236,15 @@ jobs:
           perl -0pi -e 's/(#include <IOKit\/IOLib\.h>\n)/$1extern uint32_t ml_outside_memory_pages, ml_outside_memory_refused;\nextern volatile uint64_t native_adreno_pool_scrubbing[16][2];\nextern char boot_log_autoreset_text[200];\n/' UniXNU-uke/package/UkeLastLog.c
           test "$(grep -c '^extern uint32_t ml_outside_memory_pages' UniXNU-uke/package/UkeLastLog.c || true)" = "$((n0+1))" || { echo "::error::UkeLastLog hoist perl substitution did not apply"; exit 1; }
           grep -n "native_adreno_pool_scrubbing\[16\]\[2\]\|boot_log_autoreset_text\[200\]\|ml_outside_memory_pages, ml_outside_memory_refused" UniXNU-uke/package/UkeLastLog.c | head -6
+          # -Wunused-variable fix (:553-554 declared unconditionally, used only
+          # inside #if UKE_SOURCE_STORAGE_LOG at :787-819; build-boot-log.py
+          # compiles without the macro -> -Werror kills archive-07). Keep the
+          # declarations and mark them used in both compile contexts:
+          n1=$(grep -c 'unsigned gpu_stall_hang_logged = 0;' UniXNU-uke/package/UkeLastLog.c || true)
+          test "$n1" = "1" || { echo "::error::UkeLastLog unused-var anchor pre-count $n1 != 1"; exit 1; }
+          perl -pi -e 'if (/^\s+unsigned gpu_stall_hang_logged = 0;$/) { $_ .= "\t(void)gpu_rows_logged; (void)gpu_stall_hang_logged;\n" }' UniXNU-uke/package/UkeLastLog.c
+          test "$(grep -c '^\s*(void)gpu_rows_logged; (void)gpu_stall_hang_logged;$' UniXNU-uke/package/UkeLastLog.c || true)" = "1" || { echo "::error::UkeLastLog unused-var (void) insert did not apply"; exit 1; }
+          grep -n "(void)gpu_rows_logged" UniXNU-uke/package/UkeLastLog.c
           # Same cold-archive constraint for the userland (STEM) build: its
           # defconfig sets NATIVE_UFS=y, whose gate test-fails on the missing
           # libShengUfs.a. Append the unset to the SOURCE userland defconfig
