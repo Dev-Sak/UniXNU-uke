@@ -162,6 +162,13 @@ jobs:
           grep -q 'd80e29e9150d786ca704d60435bba5895dcd8246eaec6b7ef64eaf3732e92f0c' UniXNU-uke/package/KeyboardAuthFirmware.json
           grep -q 'c4f51a5ae632f1e39579b44738a8f62dded5be9ef40e40feb8531ba41aecdcbe' UniXNU-uke/package/KeyboardAuthFirmware.json
           echo "devauth pins reconciled to tablet set (mdt+b08) in runner copy"
+          # Video firmware pin reconcile (runner copy only, chair-verified):
+          # tablet vpu30_2v.mbn (2331336 B) sha differs from board pin
+          # (per-unit/build variance like ZAP/devauth). The display archive
+          # hard-requires size+sha vs [video.firmware] in board.toml.
+          perl -pi -e 's/812970ddc0aaca8e16f8b40a807c548d81ed8a58e650e4fe834e380e7d1da015/4b0ddb87d8f5df4a7bdc881c2947ef87e58c103bd5fa22d1702f6749fec77ef8/g' UniXNU-uke/board.toml
+          grep -q '4b0ddb87d8f5df4a7bdc881c2947ef87e58c103bd5fa22d1702f6749fec77ef8' UniXNU-uke/board.toml
+          echo "video firmware pin reconciled to tablet set in runner board.toml"
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -235,6 +242,54 @@ jobs:
           cp "$tm" UniXNU-uke/.cache/firmware/novatek/novatek_nt36532_o82_fw_csot.bin
           ls -l UniXNU-uke/.cache/firmware/novatek/
           echo "touch TM blob staged at both tm+csot filenames (csot path carries TM bytes for the archive's no-arg gen-touch)"
+
+      - name: Stage video/audio/nanosic firmware (chunked secrets, if present)
+        # Archive-06 hard-requires uke-video-4.0.4/vpu30_2v.mbn (pin
+        # reconciled above); uke-audio/fs19xx.fsm + nanosic/MCU_Upgrade.bin
+        # are optional-but-pinned (both match proprietary-files.txt).
+        # Supply: tar.gz of the three files (893388 B here), base64 in
+        # 35940-raw chunks in secrets UKE_FW_B64_0.._24, decoded into the
+        # device checkout .cache/firmware/ (trees symlink it, so both
+        # bootstrap and STEM trees see them before assembly/archives).
+        # Warns and continues if absent (video hard-require will then fail).
+        env:
+          UKE_FW_B64_0: ${{ secrets.UKE_FW_B64_0 }}
+          UKE_FW_B64_1: ${{ secrets.UKE_FW_B64_1 }}
+          UKE_FW_B64_2: ${{ secrets.UKE_FW_B64_2 }}
+          UKE_FW_B64_3: ${{ secrets.UKE_FW_B64_3 }}
+          UKE_FW_B64_4: ${{ secrets.UKE_FW_B64_4 }}
+          UKE_FW_B64_5: ${{ secrets.UKE_FW_B64_5 }}
+          UKE_FW_B64_6: ${{ secrets.UKE_FW_B64_6 }}
+          UKE_FW_B64_7: ${{ secrets.UKE_FW_B64_7 }}
+          UKE_FW_B64_8: ${{ secrets.UKE_FW_B64_8 }}
+          UKE_FW_B64_9: ${{ secrets.UKE_FW_B64_9 }}
+          UKE_FW_B64_10: ${{ secrets.UKE_FW_B64_10 }}
+          UKE_FW_B64_11: ${{ secrets.UKE_FW_B64_11 }}
+          UKE_FW_B64_12: ${{ secrets.UKE_FW_B64_12 }}
+          UKE_FW_B64_13: ${{ secrets.UKE_FW_B64_13 }}
+          UKE_FW_B64_14: ${{ secrets.UKE_FW_B64_14 }}
+          UKE_FW_B64_15: ${{ secrets.UKE_FW_B64_15 }}
+          UKE_FW_B64_16: ${{ secrets.UKE_FW_B64_16 }}
+          UKE_FW_B64_17: ${{ secrets.UKE_FW_B64_17 }}
+          UKE_FW_B64_18: ${{ secrets.UKE_FW_B64_18 }}
+          UKE_FW_B64_19: ${{ secrets.UKE_FW_B64_19 }}
+          UKE_FW_B64_20: ${{ secrets.UKE_FW_B64_20 }}
+          UKE_FW_B64_21: ${{ secrets.UKE_FW_B64_21 }}
+          UKE_FW_B64_22: ${{ secrets.UKE_FW_B64_22 }}
+          UKE_FW_B64_23: ${{ secrets.UKE_FW_B64_23 }}
+          UKE_FW_B64_24: ${{ secrets.UKE_FW_B64_24 }}
+        run: |
+          if [ -z "${UKE_FW_B64_0:-}" ]; then
+            echo "::warning::UKE_FW_B64_0 secret absent on this fork; video/audio/nanosic firmware not staged"
+            exit 0
+          fi
+          mkdir -p UniXNU-uke/.cache/firmware
+          for i in $(seq 0 24); do v="UKE_FW_B64_$i"; printf '%s' "${!v:-}"; done | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware
+          ls -l UniXNU-uke/.cache/firmware/uke-video-4.0.4/vpu30_2v.mbn UniXNU-uke/.cache/firmware/uke-audio/fs19xx.fsm UniXNU-uke/.cache/firmware/nanosic/MCU_Upgrade.bin
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-video-4.0.4/vpu30_2v.mbn | awk '{print $1}')" = "4b0ddb87d8f5df4a7bdc881c2947ef87e58c103bd5fa22d1702f6749fec77ef8"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/uke-audio/fs19xx.fsm | awk '{print $1}')" = "f319e71d60ed19d539296665fa06cc07fbcf93bf82f773c787bed65289129e7b"
+          test "$(sha256sum UniXNU-uke/.cache/firmware/nanosic/MCU_Upgrade.bin | awk '{print $1}')" = "b17fa938cf5613dfa550179d6fc40cfbaa831d534a16a22282e2904e845fa7c4"
+          echo "video/audio/nanosic firmware staged + sha256 verified"
 
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
