@@ -514,9 +514,10 @@ jobs:
             exit 0
           fi
           mkdir -p UniXNU/build/owner-data-fixture
-          printf '%s' "${UKE_SEED_B64_0:-}"; printf '%s' "${UKE_SEED_B64_1:-}"; printf '%s' "${UKE_SEED_B64_2:-}"; printf '%s' "${UKE_SEED_B64_3:-}"; printf '%s' "${UKE_SEED_B64_4:-}"; printf '%s' "${UKE_SEED_B64_5:-}"; printf '%s' "${UKE_SEED_B64_6:-}"; printf '%s' "${UKE_SEED_B64_7:-}"; printf '%s' "${UKE_SEED_B64_8:-}"; printf '%s' "${UKE_SEED_B64_9:-}"; printf '%s' "${UKE_SEED_B64_10:-}"; printf '%s' "${UKE_SEED_B64_11:-}"; printf '%s' "${UKE_SEED_B64_12:-}"; printf '%s' "${UKE_SEED_B64_13:-}"; printf '%s' "${UKE_SEED_B64_14:-}"; printf '%s' "${UKE_SEED_B64_15:-}"; printf '%s' "${UKE_SEED_B64_16:-}" | base64 -d | tar -xz -C UniXNU/build/owner-data-fixture
+          { printf '%s' "${UKE_SEED_B64_0:-}"; printf '%s' "${UKE_SEED_B64_1:-}"; printf '%s' "${UKE_SEED_B64_2:-}"; printf '%s' "${UKE_SEED_B64_3:-}"; printf '%s' "${UKE_SEED_B64_4:-}"; printf '%s' "${UKE_SEED_B64_5:-}"; printf '%s' "${UKE_SEED_B64_6:-}"; printf '%s' "${UKE_SEED_B64_7:-}"; printf '%s' "${UKE_SEED_B64_8:-}"; printf '%s' "${UKE_SEED_B64_9:-}"; printf '%s' "${UKE_SEED_B64_10:-}"; printf '%s' "${UKE_SEED_B64_11:-}"; printf '%s' "${UKE_SEED_B64_12:-}"; printf '%s' "${UKE_SEED_B64_13:-}"; printf '%s' "${UKE_SEED_B64_14:-}"; printf '%s' "${UKE_SEED_B64_15:-}"; printf '%s' "${UKE_SEED_B64_16:-}"; } | base64 -d | tar -xz -C UniXNU/build/owner-data-fixture
           ls -l UniXNU/build/owner-data-fixture/owner-data-80.dbr
-          sha256sum UniXNU/build/owner-data-fixture/owner-data-80.dbr
+          test "$(sha256sum UniXNU/build/owner-data-fixture/owner-data-80.dbr | awk '{print $1}')" = "8c12ae5b6066d3f86a4bf54d5ed8bbbc493dfbce7a83851da762784500bd2b9a"
+          echo "Data seed staged: owner-data-80.dbr sha256 verified (8c12ae5b...)"
 
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
