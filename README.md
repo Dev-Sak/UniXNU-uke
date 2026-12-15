@@ -74,6 +74,13 @@ For a fresh checkout:
   `vendor_boot_a`, `boot_b`, `vendor_boot_b`), set slot A (`fastboot set_active a`),
   and reboot. Do not wipe `userdata`.
 
+## QEMU armvirt sandbox
+
+`configs/uke-qemu_defconfig` and `docs/qemu-board-overlay.toml` retarget a copy
+of this board at QEMU `virt` (ArmVirtPlatform, VirtIO MMIO block and console,
+ramfb, no Adreno/UFS). The overlay is applied to a copy of `board.toml`; the
+checked-in `board.toml` stays the hardware configuration.
+
 ## Documentation
 
 - [Building](https://unixnu.com/building)
