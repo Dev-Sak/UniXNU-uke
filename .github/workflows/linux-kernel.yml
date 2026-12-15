@@ -314,6 +314,9 @@ jobs:
                   command.append(arg)
               i += 1
           command += ['-mgeneral-regs-only', '-I' + str(ROOT / 'drivers/ShengUfs')]
+          # Public storage headers: kernel.py runs prepare-storage-headers.py
+          # (default output build/storage-abi) before the archive builders.
+          command.append('-I' + str(ROOT / 'build/storage-abi/include'))
           hdr = ROOT / 'build/sheng-source-storage/headers'
           if hdr.is_dir():
               command.append('-I' + str(hdr))
