@@ -6,7 +6,7 @@ name: linux-kernel-attempt
 # prelinked candidates, display-ABI seed, staged inputs, then the userland
 # kernel), adapted for Linux:
 #   * toolchain from core scripts/linux/setup-toolchain.py (builds patched
-#     clang from source under /opt/unixnu-linux, plus cctools/mig/iig/lzfse);
+#     clang from source under $UNIXNU_TOOLCHAIN, plus cctools/mig/iig/lzfse);
 #   * defconfig uke-userland_defconfig;
 #   * peer bring-up board overrides (see Bring-up overrides step);
 #   * NO --data-ramdisk / payload / seed steps: those need macOS image tools
@@ -36,7 +36,9 @@ permissions:
   contents: read
 
 env:
-  UNIXNU_TOOLCHAIN: /opt/unixnu-linux
+  # Cacheable, sudo-free prefix (actions/cache restores it without root).
+  # Every consumer reads UNIXNU_TOOLCHAIN (core kernel.py/util.py included).
+  UNIXNU_TOOLCHAIN: /home/runner/unixnu-toolchain
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
@@ -96,6 +98,16 @@ jobs:
           sudo docker image prune -af >/dev/null 2>&1 || true
           df -h "$GITHUB_WORKSPACE" / || df -h
 
+      - name: Restore the Linux toolchain cache (free on public repos)
+        # The LLVM-from-source build dominates wall time (~29-33 min measured:
+        # run 49528709512 toolchain 11:25:01Z -> 11:53:49Z). Cache the prefix;
+        # the key hashes the toolchain scripts so any change busts it.
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/unixnu-toolchain
+          key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang') }}
+          restore-keys: unixnu-toolchain-${{ runner.os }}-
+
       - name: Setup Linux toolchain (scripts/linux/setup-toolchain.py)
         working-directory: UniXNU
         # Builds patched clang (llvm-xnu-builtin-type) from source into
@@ -105,14 +117,28 @@ jobs:
         # report df around it and let any disk-full failure surface verbatim.
         run: |
           df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
-          sudo env DEBIAN_FRONTEND=noninteractive TMPDIR=/var/tmp UNIXNU_TOOLCHAIN="$UNIXNU_TOOLCHAIN" \
-            python3 scripts/linux/setup-toolchain.py "$UNIXNU_TOOLCHAIN" -j "$(nproc)"
+          if [ -f "$UNIXNU_TOOLCHAIN/.toolchain-complete" ]; then
+            echo "toolchain restored from cache: $UNIXNU_TOOLCHAIN (skipping LLVM build)"
+            # Dependencies and the /usr/bin shims are not cached (root-owned):
+            sudo sh -c "$(python3 scripts/linux/setup-toolchain.py --print-packages)"
+            sudo install -m 0755 scripts/linux/xcrun scripts/linux/plutil scripts/linux/codesign /usr/bin/
+          else
+            sudo env DEBIAN_FRONTEND=noninteractive TMPDIR=/var/tmp UNIXNU_TOOLCHAIN="$UNIXNU_TOOLCHAIN" \
+              python3 scripts/linux/setup-toolchain.py "$UNIXNU_TOOLCHAIN" -j "$(nproc)"
+            touch "$UNIXNU_TOOLCHAIN/.toolchain-complete"
+          fi
           "$UNIXNU_TOOLCHAIN/llvm/bin/clang" --version
           test -x /usr/bin/xcrun
           /usr/bin/xcrun -find clang
           test -x "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/libexec/migcom"
           df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
 
+      # Second cache evaluated and EXCLUDED: out/feeds + out/ipsw cost far more
+      # cache churn than they save - measured fetch time is 18 s (Apple
+      # references) + 2 s (IPSW members) in run 49528709512, while out/ipsw
+      # holds the ~90 MB decompressed kernelcache and out/feeds the xnu and
+      # module clones; the 10 GB repo cache budget is better spent on the
+      # toolchain.
       - name: Fetch the Apple references
         working-directory: UniXNU
         run: |
