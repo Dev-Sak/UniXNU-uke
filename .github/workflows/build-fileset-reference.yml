@@ -164,7 +164,9 @@ jobs:
           for f in "$LOGS"/*.log; do
             [ -f "$f" ] || continue
             echo "===== $f ($(wc -l < "$f") lines)"
-            tail -80 "$f"
+            grep -nE "error:|\*\*\* .*Error|undefined symbol|ld: symbol" "$f" | tail -40 || true
+            echo "--- tail"
+            tail -20 "$f"
           done
 
       - name: Build the fileset reference (build-fileset-reference-27.py)
