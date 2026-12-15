@@ -210,6 +210,32 @@ jobs:
           print(f'devauth pack OK: image {len(raw)} B, mdt {mdt} B (hashes match manifest)')
           PY
 
+      - name: Stage touch TM firmware (chunked secrets, if present)
+        # Panel is TM (GPIO26 strap, blob sha256 0e68bebf...49d8, 245760 B).
+        # build-native-legacy-display-27.py re-runs gen-touch-firmware.py
+        # --compress with NO arg during its archive, using the DEFAULT csot
+        # filename -- so the TM bytes must sit at BOTH filenames in
+        # .cache/firmware/novatek/ (device checkout; trees symlink it).
+        # Supply: tar.gz of the TM blob, base64, 35940-raw chunks in
+        # secrets UKE_TOUCH_B64_0/_1/_2. Warns and continues if absent.
+        env:
+          UKE_TOUCH_B64_0: ${{ secrets.UKE_TOUCH_B64_0 }}
+          UKE_TOUCH_B64_1: ${{ secrets.UKE_TOUCH_B64_1 }}
+          UKE_TOUCH_B64_2: ${{ secrets.UKE_TOUCH_B64_2 }}
+        run: |
+          if [ -z "${UKE_TOUCH_B64_0:-}" ]; then
+            echo "::warning::UKE_TOUCH_B64_0 secret absent on this fork; touch firmware not staged (empty touch object)"
+            exit 0
+          fi
+          mkdir -p UniXNU-uke/.cache/firmware/novatek
+          { printf '%s' "$UKE_TOUCH_B64_0"; printf '%s' "${UKE_TOUCH_B64_1:-}"; printf '%s' "${UKE_TOUCH_B64_2:-}"; } \
+            | base64 -d | tar -xz -C UniXNU-uke/.cache/firmware/novatek
+          tm=UniXNU-uke/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin
+          test "$(sha256sum "$tm" | awk '{print $1}')" = "0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8"
+          cp "$tm" UniXNU-uke/.cache/firmware/novatek/novatek_nt36532_o82_fw_csot.bin
+          ls -l UniXNU-uke/.cache/firmware/novatek/
+          echo "touch TM blob staged at both tm+csot filenames (csot path carries TM bytes for the archive's no-arg gen-touch)"
+
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
         # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
@@ -258,7 +284,21 @@ jobs:
           PY
           # Panel is TM (GPIO26 strap), gen-touch DEFAULT is the CSOT blob:
           # pass the TM blob explicitly (absent blob -> empty touch object).
+          # The display archive re-runs gen-touch --compress with no arg, so
+          # also ensure the TM bytes sit at the csot filename in this tree's
+          # novatek dir (via the .cache/firmware symlink to the checkout).
+          mkdir -p "$BOOTWORK/tree/.cache/firmware/novatek"
+          if [ -f "$BOOTWORK/tree/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" ]; then
+            cp "$BOOTWORK/tree/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" \
+               "$BOOTWORK/tree/.cache/firmware/novatek/novatek_nt36532_o82_fw_csot.bin"
+          fi
           ( cd "$BOOTWORK/tree" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
+          # Ath12kWifi deps (chair macOS attempt-7): build-ath11k-wifi.py
+          # never fetches its locked sources; fresh trees die at
+          # prepare-ath11k.py git rev-parse on missing deps/linux. The
+          # module ships tools/fetch-sources.py (sparse locked linux +
+          # freebsd + supplicant into deps/). Run it in this tree first.
+          ( cd "$BOOTWORK/tree" && python3 drivers/Ath12kWifi/tools/fetch-sources.py )
           ./unixnu build kernel -D ../UniXNU-uke
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
@@ -297,6 +337,17 @@ jobs:
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
           workspace="out/uke/$OSSEG/$STEM/tree"
           BUILDSEG=$(printf %s "$OSSEG" | sed 's/.*-//')
+          # Assemble this (userland) tree explicitly on a cold runner, then
+          # stage its pre-archive inputs: Ath12kWifi locked deps + TM touch
+          # blob at both filenames (see Bootstrap step notes).
+          ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
+          ./unixnu tree -D ../UniXNU-uke
+          mkdir -p "$workspace/.cache/firmware/novatek"
+          if [ -f "$workspace/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" ]; then
+            cp "$workspace/.cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin" \
+               "$workspace/.cache/firmware/novatek/novatek_nt36532_o82_fw_csot.bin"
+          fi
+          ( cd "$workspace" && python3 drivers/Ath12kWifi/tools/fetch-sources.py )
           # Explicit TM touch blob (panel is TM; DEFAULT is CSOT -- see above).
           ( cd "$workspace" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
           mkdir -p "$workspace/.cache/firmware/kernelcache.macho"
