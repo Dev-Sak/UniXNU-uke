@@ -529,7 +529,7 @@ jobs:
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
-          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           # Prelink fileset reference: emit_prelink.py:335 reads the path
@@ -1235,6 +1235,21 @@ jobs:
           # BUILD_ARCHIVES here would break the bootstrap link (archives
           # must run in this pass). Diagnostic only:
           grep -E 'CONFIG_XNU_(BUILD_ARCHIVES|NATIVE_ARCH_TIMER|ARMCPU)[ =]' "$BOOTWORK/.config" || true
+          if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
+          # Merged-config gate check: baseline:573-581 refuses TIMER=1 with ARMCPU=0.
+          python3 - "$BOOTWORK/.config" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from unixnu.config import parse_config
+          cfg = parse_config(Path(sys.argv[1]).read_text())
+          armcpu = cfg.get('XNU_ARMCPU', False)
+          timer = cfg.get('XNU_NATIVE_ARCH_TIMER', False)
+          assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
+          assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
+          print(f'QEMU bootstrap timer gate OK: ARMCPU={armcpu} TIMER={timer}')
+          PY
+          fi
           # GMU headers (chair-verified, macOS attempt-4): with the timer gate
           # passed, the bootstrap archives reach build-adreno740-kits, which
           # needs build/sheng-gmu/ShengGmuSource.h. prepare-uke-gmu.py SKIPS
