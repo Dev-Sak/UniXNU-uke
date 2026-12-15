@@ -200,6 +200,7 @@ jobs:
           assert source.count(old_head) == 1, source.count(old_head)
           source = source.replace(old_head, "    video_firmware_pin = tomllib.load(board_file).get('video', {}).get('firmware', {})\n")
           marker = 'video_firmware = video_device / video_firmware_pin'
+          assert source.count(marker) == 1, source.count(marker)
           start = source.index(marker)
           end_marker = 'board_objects.append(video_object)\n'
           end = source.index(end_marker, start) + len(end_marker)
@@ -212,6 +213,7 @@ jobs:
           print('display builder tolerant [video] read applied')
           PY
           python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after [video] patch"; exit 1; }
+          test "$(grep -c 'if video_firmware_pin:' UniXNU-uke/scripts/build-native-legacy-display-27.py)" = "1" || { echo "::error::[video] wrap not applied exactly once"; exit 1; }
           # timerTicks is a static inline FUNCTION (NativeUfs.cpp:2250,
           # uint64_t timerTicks(void)), defined inside the
           # #if NATIVE_VERIFIED_BLOCK region but used at :2631 in the
