@@ -161,7 +161,17 @@ jobs:
           # SOURCE bootstrap_defconfig (last-wins over its unset lines):
           printf '%s\n' 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' \
                        'CONFIG_XNU_NATIVE_UFS=y' >> UniXNU-uke/configs/bootstrap_defconfig
-          tail -5 UniXNU-uke/configs/bootstrap_defconfig
+          # CRITICAL outer gate (local audit + macOS attempt-13 zero-effect):
+          # EVERY force-load in build-xnu-4k-baseline.sh (:654 UFS, :682
+          # legacy display, ...) sits inside
+          #   if [ XNU_SOURCE_CORECRYPTO14 = 1 ] && [ BOOTSTRAP = 0 ]  (:607)
+          # Bootstrap unsets CORECRYPTO14, so LEGACY/UFS=y alone changed
+          # nothing on Mac (identical 5 undefined symbols). Append =y for
+          # corecrypto too: internal pass (BOOTSTRAP=1) still skips archive
+          # checks; main pass then force-loads the archives the bootstrap
+          # archive builders just produced.
+          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          tail -6 UniXNU-uke/configs/bootstrap_defconfig
           # Devauth pin reconcile (runner copy only, chair-verified): the
           # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
           # package/KeyboardAuthFirmware.json pins (other 8 files match);
@@ -380,7 +390,24 @@ jobs:
           # tree assembly deliberately does not copy into trees (chair macOS
           # attempt-11: FileNotFoundError at display build :592). Copy it in.
           test -f "$BOOTWORK/tree/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$BOOTWORK/tree/proprietary-files.txt"
+          # Diagnostics (chair): merged-config gate values + archive symbol
+          # export + force_load lines, captured even if the main link fails.
+          grep -nE 'LEGACY_DISPLAY|NATIVE_UFS|BUILD_ARCHIVES|CORECRYPTO14' "$BOOTWORK/.config" | tail -8 || true
+          set +e
           ./unixnu build kernel -D ../UniXNU-uke
+          ec=$?
+          set -e
+          echo "bootstrap build kernel exit=$ec"
+          LATE="$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
+          if [ -f "$LATE" ]; then
+            echo "--- nm legacy late archive (uke_boot_stage) ---"
+            { "$UNIXNU_TOOLCHAIN/llvm/bin/llvm-nm" -g "$LATE" 2>/dev/null || nm -g "$LATE" 2>/dev/null || true; } | grep -i "uke_boot_stage" | head -20 || true
+          else
+            echo "legacy late archive absent: $LATE"
+          fi
+          echo "--- kernel.log force_load / archive lines ---"
+          grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
+          test "$ec" = "0"
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
           mkdir -p "$FULLWORK/tree/build/native-prelink"
