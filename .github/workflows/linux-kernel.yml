@@ -1340,9 +1340,10 @@ jobs:
           for key in CONFIG_XNU_NATIVE_LEGACY_DISPLAY CONFIG_XNU_SOURCE_CORECRYPTO14 CONFIG_XNU_NATIVE_UFS CONFIG_XNU_ARMCPU CONFIG_XNU_NATIVE_ARCH_TIMER CONFIG_XNU_BUILD_ARCHIVES CONFIG_XNU_EXTRA_LD_ARCHIVES; do
             grep -n "^$key=" "$BOOTWORK/.config" | tail -1 || echo "$key: <absent>"
           done
+          pwd || true
           ls -l "$BOOTWORK/tree/scripts/build-xnu-4k-baseline.sh" 2>&1 || true
-          find "$BOOTWORK/tree" -name build-xnu-4k-baseline.sh 2>/dev/null | head -3 || true
-          EXECUTED_BASELINE=$(find "$BOOTWORK/tree" -name build-xnu-4k-baseline.sh 2>/dev/null | head -1)
+          find "$BOOTWORK" "$FULLWORK" -name build-xnu-4k-baseline.sh 2>/dev/null | head -5 || true
+          EXECUTED_BASELINE=$(find "$BOOTWORK" "$FULLWORK" -name build-xnu-4k-baseline.sh 2>/dev/null | head -1)
           echo "patched-baseline markers in executed copy (${EXECUTED_BASELINE:-none}): $(grep -c 'check-loaded-archive-dups\|LINK ENV' "${EXECUTED_BASELINE:-/dev/null}" 2>/dev/null || true)"
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           # Merged-config gate check: baseline:573-581 refuses TIMER=1 with ARMCPU=0.
@@ -1521,9 +1522,23 @@ jobs:
           mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
           for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
             echo "== $o"
-            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -hv "$o" 2>/dev/null | head -3 || true
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$o" 2>/dev/null || true
           done
+          python3 - "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" <<'PY'
+          import struct, sys
+          for name in sys.argv[1:]:
+              try:
+                  data = open(name, 'rb').read(12)
+              except OSError as error:
+                  print(f'{name}: {error}')
+                  continue
+              magic = data[:4]
+              if magic in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe'):
+                  cputype, cpusubtype = struct.unpack('<ii', data[4:12])
+                  print(f'{name}: magic={magic.hex()} cputype=0x{cputype & 0xffffffff:08x} cpusubtype=0x{cpusubtype & 0xffffffff:08x}')
+              else:
+                  print(f'{name}: magic={magic.hex()} (not a thin Mach-O)')
+          PY
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
@@ -1711,9 +1726,23 @@ jobs:
           mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
           for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
             echo "== $o"
-            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -hv "$o" 2>/dev/null | head -3 || true
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$o" 2>/dev/null || true
           done
+          python3 - "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" <<'PY'
+          import struct, sys
+          for name in sys.argv[1:]:
+              try:
+                  data = open(name, 'rb').read(12)
+              except OSError as error:
+                  print(f'{name}: {error}')
+                  continue
+              magic = data[:4]
+              if magic in (b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe'):
+                  cputype, cpusubtype = struct.unpack('<ii', data[4:12])
+                  print(f'{name}: magic={magic.hex()} cputype=0x{cputype & 0xffffffff:08x} cpusubtype=0x{cpusubtype & 0xffffffff:08x}')
+              else:
+                  print(f'{name}: magic={magic.hex()} (not a thin Mach-O)')
+          PY
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
