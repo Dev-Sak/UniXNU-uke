@@ -212,7 +212,10 @@ jobs:
           # passes -DUKE_SOURCE_STORAGE_LOG=1 (build-sheng-source-storage.py
           # :236) but build-boot-log.py does not. Hoist the declarations
           # (extern only, no definitions -> no duplicate symbols):
+          n0=$(grep -c 'ml_outside_memory_pages, ml_outside_memory_refused' UniXNU-uke/package/UkeLastLog.c || true)
+          test "$n0" = "1" || { echo "::error::UkeLastLog hoist anchor pre-count $n0 != 1"; exit 1; }
           perl -0pi -e 's/(#include <IOKit\/IOLib\.h>\n)/$1extern uint32_t ml_outside_memory_pages, ml_outside_memory_refused;\nextern volatile uint64_t native_adreno_pool_scrubbing[16][2];\nextern char boot_log_autoreset_text[200];\n/' UniXNU-uke/package/UkeLastLog.c
+          test "$(grep -c 'ml_outside_memory_pages, ml_outside_memory_refused' UniXNU-uke/package/UkeLastLog.c || true)" = "$((n0+1))" || { echo "::error::UkeLastLog hoist perl substitution did not apply"; exit 1; }
           grep -n "native_adreno_pool_scrubbing\[16\]\[2\]\|boot_log_autoreset_text\[200\]\|ml_outside_memory_pages, ml_outside_memory_refused" UniXNU-uke/package/UkeLastLog.c | head -6
           # Same cold-archive constraint for the userland (STEM) build: its
           # defconfig sets NATIVE_UFS=y, whose gate test-fails on the missing
