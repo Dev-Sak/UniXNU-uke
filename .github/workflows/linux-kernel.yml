@@ -1438,6 +1438,15 @@ jobs:
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -arch arm64e -hv "$a" 2>/dev/null | head -3 || true
           done
           file "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" 2>/dev/null || true
+          # Exact numeric cpusubtype: ld matches on subtype (nm reads
+          # regardless), so compare an archive member with a kernel object.
+          mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
+          for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
+            echo "== $o"
+            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -hv "$o" 2>/dev/null | head -3 || true
+            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$o" 2>/dev/null || true
+          done
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           test "$ec" = "0"
@@ -1617,6 +1626,15 @@ jobs:
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -arch arm64e -hv "$a" 2>/dev/null | head -3 || true
           done
           file "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" 2>/dev/null || true
+          # Exact numeric cpusubtype: ld matches on subtype (nm reads
+          # regardless), so compare an archive member with a kernel object.
+          mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
+          for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
+            echo "== $o"
+            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -hv "$o" 2>/dev/null | head -3 || true
+            "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$o" 2>/dev/null || true
+          done
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           # Touch-firmware provenance (chair): the stand-in kernel 56a76fe2
