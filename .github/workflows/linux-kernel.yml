@@ -532,6 +532,16 @@ jobs:
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
+          # Prelink fileset reference: emit_prelink.py:335 reads the path
+          # unconditionally (--allow-missing only tolerates missing matched
+          # symbols in the report, fileset_emit.py:765-774) and nothing
+          # stages refer/apple-fileset-reference/<sha>.macho on either path.
+          # Drop the arg from the runner copy; prelink then reports unmatched
+          # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
+          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+            perl -pi -e 's/--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+          fi
+          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
@@ -670,6 +680,16 @@ jobs:
           perl -pi -e 's/1294992888e8c7c7fcd8a6d0a672cc666eff3c95e666ce5840db7e03edcc500d/27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee/g' UniXNU-uke/board.toml UniXNU-uke/scripts/data/uke-gpu-inputs.json UniXNU-uke/scripts/prepare-uke-gmu.py UniXNU-uke/proprietary-files.txt
           grep -q '27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee' UniXNU-uke/board.toml
           echo "ZAP pin reconciled to tablet set in runner copies"
+          # Prelink fileset reference: emit_prelink.py:335 reads the path
+          # unconditionally (--allow-missing only tolerates missing matched
+          # symbols in the report, fileset_emit.py:765-774) and nothing
+          # stages refer/apple-fileset-reference/<sha>.macho on either path.
+          # Drop the arg from the runner copy; prelink then reports unmatched
+          # calls to the _unixnu_fileset_unmapped stub (--allow-missing mode).
+          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then
+            perl -pi -e 's/--fileset-reference", "refer\/apple-fileset-reference\/[0-9a-f]+\.macho", //' UniXNU-uke/board.toml
+          fi
+          if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
           # --- Batch v1 runner patches (chair Round-2 council) ---
           # Pre-link duplicate audit (chair): every symbol this build stubs or
           # expects from bring-up providers must have exactly ONE strong
