@@ -367,6 +367,10 @@ jobs:
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
           python3 "$ATH/tools/fetch-sources.py"
+          # fs19xx pin lookup reads ROOT(tree)/proprietary-files.txt, which
+          # tree assembly deliberately does not copy into trees (chair macOS
+          # attempt-11: FileNotFoundError at display build :592). Copy it in.
+          test -f "$BOOTWORK/tree/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$BOOTWORK/tree/proprietary-files.txt"
           ./unixnu build kernel -D ../UniXNU-uke
           test -f "$BOOTWORK/kernel/kernel.macho"
           test -f "$BOOTWORK/kernel/kernel.json"
@@ -428,6 +432,9 @@ jobs:
             git -C "$ATH/deps/freebsd" checkout -q --detach FETCH_HEAD
           fi
           python3 "$ATH/tools/fetch-sources.py"
+          # proprietary-files.txt into this tree for the fs19xx pin lookup
+          # (tree assembly does not copy it; see Bootstrap step note).
+          test -f "$workspace/proprietary-files.txt" || cp ../UniXNU-uke/proprietary-files.txt "$workspace/proprietary-files.txt"
           # Explicit TM touch blob (panel is TM; DEFAULT is CSOT -- see above).
           ( cd "$workspace" && python3 scripts/gen-touch-firmware.py .cache/firmware/novatek/novatek_nt36532_o82_fw_tm.bin )
           mkdir -p "$workspace/.cache/firmware/kernelcache.macho"
