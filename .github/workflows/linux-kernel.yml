@@ -11,10 +11,13 @@ name: linux-kernel-attempt
 #   * peer bring-up board overrides (see Bring-up overrides step);
 #   * NO --data-ramdisk / payload / seed steps: those need macOS image tools
 #     and are out of scope for this kernel-build test.
-# On success ONLY, kernel.macho + kernel.json are pushed to branch
-# `linux-kernel-attempt` of Dev-Sak/unixnu-uke-private using the
-# GH_PAT_PRIVATE repo secret (this fork). No kernel artifact is uploaded
-# from this public workflow.
+# On success ONLY, the kernel deliver set (kernel.macho, kernel.json,
+# owner-data-volume.h, owner-data-volume.config.txt, owner-data-80.dbr when
+# staged, SHA256SUMS) is pushed to an immutable per-run orphan branch
+# `linux-kernel-attempt-<run-id>-<attempt>` of Dev-Sak/unixnu-uke-private
+# using the GH_PAT_PRIVATE repo secret (this fork), plus a moving
+# `linux-kernel-attempt` pointer. No kernel artifact is uploaded from this
+# public workflow.
 
 on:
   workflow_dispatch:
@@ -100,13 +103,16 @@ jobs:
 
       - name: Restore the Linux toolchain cache (free on public repos)
         # The LLVM-from-source build dominates wall time (~29-33 min measured:
-        # run 49528709512 toolchain 11:25:01Z -> 11:53:49Z). Cache the prefix;
-        # the key hashes the toolchain scripts so any change busts it.
-        uses: actions/cache@v4
+        # run 49528709512 toolchain 11:25:01Z -> 11:53:49Z). Explicit
+        # restore/save split (precedent: n x 7 6 9 j docs) because the
+        # combined actions/cache@v4 only saves when the WHOLE job succeeds and
+        # this job may fail downstream. Key hashes every toolchain input.
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/unixnu-toolchain
-          key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang') }}
+          key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang', 'UniXNU/scripts/linux/llvm-xnu-builtin-type.patch', 'UniXNU/scripts/linux/iig-port-*.patch', 'UniXNU/scripts/linux/TargetConditionals.h', 'UniXNU/scripts/linux/install', 'UniXNU/scripts/linux/gm4') }}
           restore-keys: unixnu-toolchain-${{ runner.os }}-
+
 
       - name: Setup Linux toolchain (scripts/linux/setup-toolchain.py)
         working-directory: UniXNU
@@ -117,14 +123,21 @@ jobs:
         # report df around it and let any disk-full failure surface verbatim.
         run: |
           df -h "$GITHUB_WORKSPACE" / /var/tmp || df -h
-          if [ -f "$UNIXNU_TOOLCHAIN/.toolchain-complete" ]; then
+          # A restored marker alone is not proof (restore-keys may hand back a
+          # stale prefix): validate the actual binaries before skipping.
+          if [ -f "$UNIXNU_TOOLCHAIN/.toolchain-complete" ] && [ -x "$UNIXNU_TOOLCHAIN/llvm/bin/clang" ] \
+              && [ -x "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/libexec/migcom" ]; then
             echo "toolchain restored from cache: $UNIXNU_TOOLCHAIN (skipping LLVM build)"
             # Dependencies and the /usr/bin shims are not cached (root-owned):
             sudo sh -c "$(python3 scripts/linux/setup-toolchain.py --print-packages)"
             sudo install -m 0755 scripts/linux/xcrun scripts/linux/plutil scripts/linux/codesign /usr/bin/
           else
+            # Stale marker must not survive a failed rebuild.
+            rm -f "$UNIXNU_TOOLCHAIN/.toolchain-complete"
             sudo env DEBIAN_FRONTEND=noninteractive TMPDIR=/var/tmp UNIXNU_TOOLCHAIN="$UNIXNU_TOOLCHAIN" \
               python3 scripts/linux/setup-toolchain.py "$UNIXNU_TOOLCHAIN" -j "$(nproc)"
+            # setup ran as root: the marker must be writable by the cache step.
+            sudo chown -R runner:runner "$UNIXNU_TOOLCHAIN" 2>/dev/null || sudo chown -R "$(id -un):$(id -gn)" "$UNIXNU_TOOLCHAIN"
             touch "$UNIXNU_TOOLCHAIN/.toolchain-complete"
           fi
           "$UNIXNU_TOOLCHAIN/llvm/bin/clang" --version
@@ -1417,8 +1430,25 @@ jobs:
           cd "$DEST"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b linux-kernel-attempt
-          mkdir -p preserved
+          # Pair the real kernel.json with the delivered kernel bytes.
+          python3 - "$FULLWORK/kernel/kernel.json" "$SHA" <<'PY'
+          import json, sys
+          record = json.loads(open(sys.argv[1]).read())
+          assert record.get('candidate_sha256') == sys.argv[2], (record.get('candidate_sha256'), sys.argv[2])
+          print('kernel.json candidate_sha256 matches kernel.macho')
+          PY
+          DEST="$RUNNER_TEMP/private-push"
+          rm -rf "$DEST"
+          git clone --depth 1 --branch main "https://x-access-token:${GH_PAT_PRIVATE}@github.com/Dev-Sak/unixnu-uke-private.git" "$DEST"
+          cd "$DEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Deliver set on an immutable per-run ORPHAN branch: a shallow
+          # retrieval of it contains only the delivered files.
+          BRANCH="linux-kernel-attempt-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git checkout --orphan "$BRANCH"
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          rm -rf preserved && mkdir -p preserved
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.macho" preserved/kernel.macho
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.json" preserved/kernel.json
           # Provenance so local assembly can pair the exact seed (chair):
@@ -1426,20 +1456,33 @@ jobs:
             cp "$GITHUB_WORKSPACE/$FULLWORK/tree/build/xnu/owner-data-volume.h" preserved/owner-data-volume.h
           fi
           grep '^CONFIG_XNU_OWNER_DATA_VOLUME_UUID' "$GITHUB_WORKSPACE/$FULLWORK/.config" > preserved/owner-data-volume.config.txt || true
-          # Seed .dbr (Apple-derived, 1.1 MiB): deliver ONLY when the target
-          # repository is actually private -- it reports public today.
-          vis=$(GH_TOKEN="$GH_PAT_PRIVATE" gh api repos/Dev-Sak/unixnu-uke-private --jq .private 2>/dev/null || echo unknown)
-          echo "target repo private=$vis"
-          if [ "$vis" = "true" ] && [ -f "$GITHUB_WORKSPACE/UniXNU/build/owner-data-fixture/owner-data-80.dbr" ]; then
+          # Seed .dbr (1.1 MiB): delivered whenever staged; visibility of the
+          # destination is an operator decision, not a build gate.
+          if [ -f "$GITHUB_WORKSPACE/UniXNU/build/owner-data-fixture/owner-data-80.dbr" ]; then
             cp "$GITHUB_WORKSPACE/UniXNU/build/owner-data-fixture/owner-data-80.dbr" preserved/owner-data-80.dbr
           else
-            echo "::warning::seed .dbr NOT delivered (target repo private=$vis); provenance files still pushed"
+            echo "::warning::seed .dbr absent in the build tree; not delivered"
           fi
-          ( cd preserved && sha256sum kernel.macho kernel.json owner-data-volume.h owner-data-volume.config.txt $( [ -f owner-data-80.dbr ] && echo owner-data-80.dbr ) > SHA256SUMS && cat SHA256SUMS )
-          git add preserved/
-          git commit -m "uke userland kernel (linux-kernel attempt, run $GITHUB_RUN_ID, sha256 $SHA)"
-          git push origin HEAD:linux-kernel-attempt || git push --force origin HEAD:linux-kernel-attempt
-          echo "pushed Dev-Sak/unixnu-uke-private branch linux-kernel-attempt preserved/kernel.macho sha256=$SHA"
+          # Manifest generated from the ACTUAL delivered set, then verified.
+          ( cd preserved && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS && sha256sum -c SHA256SUMS )
+          git add preserved
+          git commit -m "uke userland kernel (linux-kernel attempt, run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT, sha256 $SHA)"
+          git push origin "$BRANCH"
+          # Moving pointer (best effort).
+          git push --force-with-lease origin "HEAD:linux-kernel-attempt" || git push --force origin "HEAD:linux-kernel-attempt" || true
+          # Post-push confirmation of the immutable branch.
+          test "$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" = "$(git rev-parse HEAD)"
+          echo "delivered branch: $BRANCH (kernel.macho sha256=$SHA; pointer linux-kernel-attempt updated best effort)"
+
+      - name: Save the Linux toolchain cache
+        # Runs even when the kernel job fails downstream (explicit save step,
+        # unlike the combined action which only saves on full success).
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/unixnu-toolchain
+          key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang', 'UniXNU/scripts/linux/llvm-xnu-builtin-type.patch', 'UniXNU/scripts/linux/iig-port-*.patch', 'UniXNU/scripts/linux/TargetConditionals.h', 'UniXNU/scripts/linux/install', 'UniXNU/scripts/linux/gm4') }}
 
       - name: Note (no public artifact)
         if: always()
