@@ -147,6 +147,13 @@ jobs:
           p.write_text(text.replace(old, '+#if 0\n'))
           print('scratch-Data #error neutralized in the bring-up patch')
           PY
+          # The device layer series is patches/xnu-12377/series; the bring-up
+          # patch lives in patches/xnu and must be placed in the applied series
+          # (same guard relaxation linux-kernel.yml does).
+          cp UniXNU-uke/patches/xnu/zzzz-offline-owner-systemos-bringup.patch UniXNU-uke/patches/xnu-12377/
+          grep -qx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series \
+            || echo 'zzzz-offline-owner-systemos-bringup.patch' >> UniXNU-uke/patches/xnu-12377/series
+          test "$(grep -cx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series)" = "1"
 
       - name: Configure and assemble the uke tree
         working-directory: UniXNU
@@ -178,6 +185,8 @@ jobs:
           TREE="UniXNU/out/uke/$OSSEG/uke-userland/tree"
           echo "===== tree kern_exec CFLAGS"
           grep -o 'kern_exec.o_CFLAGS_ADD=[^"]*' "$TREE/scripts/build-xnu-4k-baseline.sh" 2>/dev/null | head -1 || true
+          echo "===== kern_exec guard in xnu-work"
+          grep -n -B4 -A2 "Scratch Data mounting requires" "$TREE/.cache/xnu-work/bsd/kern/kern_exec.c" 2>/dev/null || true
           for f in "$LOGS"/*.log; do
             [ -f "$f" ] || continue
             echo "===== $f ($(wc -l < "$f") lines)"
