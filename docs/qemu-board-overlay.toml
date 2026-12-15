@@ -84,8 +84,9 @@ dram_base = "0x40000000"
 # rejects the mismatch. For a future QEMU payload provide a curated QEMU dts (or patch the
 # board copy); do NOT just drop dram_size.
 dram_size = "0xc0000000"
-# Built by make-root-policies.py from the two local APFS windows (RUN-STEPS.md).
-root_policies = "{tree}/build/root-policies.bin"
+# root_policies is NOT set here: the QEMU branch deletes payload.root_policies
+# (its policy inputs are gitignored and absent in CI); a SET would make the
+# applier verification pass KeyError after the DELETE.
 kernel_args = [
   "offline-legacy-gop=1",
   "offline-legacy-register=1",
