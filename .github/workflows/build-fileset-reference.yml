@@ -1,0 +1,202 @@
+name: build-fileset-reference
+
+# Generate the symbol-bearing RELEASE XNU comparison kernel that
+# [kernel.prelink] passes to XnuPrelink as --fileset-reference
+# (refer/apple-fileset-reference/2f9eabe4...macho) by running
+# device/scripts/build-fileset-reference-27.py on a free public Ubuntu runner.
+#
+# The script needs an assembled uke tree with the XNU compile records, the
+# fakeroot SDK and four device archives (corecrypto namespaced, ArmDTPlatform,
+# ArmCpu, libpthread kernel). One `unixnu build kernel` produces all of them;
+# the archives the reference needs are the first five of the board list, so a
+# failed final link or a later archive does not matter and the kernel step is
+# allowed to continue on error.
+#
+# The result is Apple-derived: it is uploaded as a run artifact and never
+# committed to the repository.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-fileset-reference-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Cacheable, sudo-free prefix (actions/cache restores it without root).
+  # Every consumer reads UNIXNU_TOOLCHAIN (core kernel.py/util.py included).
+  UNIXNU_TOOLCHAIN: /home/runner/unixnu-toolchain
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out the device repository (this fork)
+        uses: actions/checkout@v4
+        with:
+          repository: Dev-Sak/UniXNU-uke
+          ref: main
+          path: UniXNU-uke
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: main
+          path: UniXNU
+
+      - name: Report the runner
+        run: |
+          uname -a
+          nproc; free -h; df -h "$GITHUB_WORKSPACE" / || df -h
+          python3 --version; git --version
+
+      - name: Restore the Linux toolchain cache (free on public repos)
+        # Same key as linux-kernel.yml, so this job reuses that toolchain and
+        # falls back to the prefix-matched cache when the core revision moved.
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/unixnu-toolchain
+          key: unixnu-toolchain-${{ runner.os }}-${{ hashFiles('UniXNU/scripts/linux/setup-toolchain.py', 'UniXNU/scripts/linux/*.py', 'UniXNU/scripts/linux/xcrun', 'UniXNU/scripts/linux/clang', 'UniXNU/scripts/linux/llvm-xnu-builtin-type.patch', 'UniXNU/scripts/linux/iig-port-*.patch', 'UniXNU/scripts/linux/TargetConditionals.h', 'UniXNU/scripts/linux/install', 'UniXNU/scripts/linux/gm4') }}
+          restore-keys: unixnu-toolchain-${{ runner.os }}-
+
+      - name: Setup Linux toolchain (scripts/linux/setup-toolchain.py)
+        working-directory: UniXNU
+        # Builds patched clang (llvm-xnu-builtin-type) into $UNIXNU_TOOLCHAIN,
+        # plus cctools-port ld64, mig, iig, lzfse and the /usr/bin shims xnu's
+        # makefiles call. Needs root for apt + /usr/bin.
+        run: |
+          df -h "$GITHUB_WORKSPACE" / || df -h
+          # A restored marker alone is not proof (restore-keys may hand back a
+          # stale prefix): validate the actual binaries before skipping.
+          if [ -f "$UNIXNU_TOOLCHAIN/.toolchain-complete" ] && [ -x "$UNIXNU_TOOLCHAIN/llvm/bin/clang" ] \
+              && [ -x "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/libexec/migcom" ]; then
+            echo "toolchain restored from cache: $UNIXNU_TOOLCHAIN (skipping LLVM build)"
+            # Dependencies and the /usr/bin shims are not cached (root-owned):
+            sudo sh -c "$(python3 scripts/linux/setup-toolchain.py --print-packages)"
+            sudo install -m 0755 scripts/linux/xcrun scripts/linux/plutil scripts/linux/codesign /usr/bin/
+          else
+            # Stale marker must not survive a failed rebuild.
+            rm -f "$UNIXNU_TOOLCHAIN/.toolchain-complete"
+            sudo env DEBIAN_FRONTEND=noninteractive TMPDIR=/var/tmp UNIXNU_TOOLCHAIN="$UNIXNU_TOOLCHAIN" \
+              python3 scripts/linux/setup-toolchain.py "$UNIXNU_TOOLCHAIN" -j "$(nproc)"
+            # setup ran as root: the marker must be writable by the cache step.
+            sudo chown -R runner:runner "$UNIXNU_TOOLCHAIN" 2>/dev/null || sudo chown -R "$(id -un):$(id -gn)" "$UNIXNU_TOOLCHAIN"
+            touch "$UNIXNU_TOOLCHAIN/.toolchain-complete"
+          fi
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" --version
+          test -x /usr/bin/xcrun
+          /usr/bin/xcrun -find clang
+          test -x "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/libexec/migcom"
+
+      - name: Fetch the Apple references
+        working-directory: UniXNU
+        run: ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread \
+                        corecrypto-2023 IOStorageFamily -D ../UniXNU-uke
+
+      - name: Fetch the IPSW kernelcache
+        working-directory: UniXNU
+        run: ./unixnu ipsw fetch KernelCache -D ../UniXNU-uke
+
+      - name: Configure and assemble the uke tree
+        working-directory: UniXNU
+        run: |
+          ./unixnu defconfig uke-userland_defconfig -D ../UniXNU-uke
+          ./unixnu tree -D ../UniXNU-uke
+
+      - name: Build kernel and device archives
+        # The reference needs .cache/xnu-work, .cache/fakeroot and the first
+        # five board archives. This step produces all of them; a failure of
+        # the final link or of a later archive must not stop the reference.
+        working-directory: UniXNU
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set +e
+          ./unixnu build kernel --skip-prelink -D ../UniXNU-uke
+          ec=$?
+          set -e
+          echo "unixnu build kernel exit=$ec (archives are checked in the next step)"
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Build the fileset reference (build-fileset-reference-27.py)
+        working-directory: UniXNU
+        run: |
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          TREE="$PWD/out/uke/$OSSEG/uke-userland/tree"
+          test -d "$TREE" || { echo "::error::assembled tree not found: $TREE"; exit 1; }
+          for archive in \
+              build/corecrypto-2023/libcorecrypto_kernel_noasm-namespaced.a \
+              build/armdt-platform/libArmDTPlatform.a \
+              build/armcpu/libArmCpu.a \
+              build/libpthread-kernel/libpthread_kernel.a; do
+            test -f "$TREE/$archive" || { echo "::error::reference input missing: $archive (kernel build failed first)"; exit 1; }
+            ls -l "$TREE/$archive"
+          done
+          # The exact environment the kernel step used (linux_env + xnu_env +
+          # version_env), so the reference sees the same toolchain, SDK and
+          # arch/deployment values as the native kernel.
+          python3 - > ../reference-env.sh <<'PY'
+          import os, shlex, sys
+          sys.path.insert(0, 'scripts')
+          from unixnu.config import Context
+          from unixnu import cli, feeds, kernel
+          args = cli.parser().parse_args(['build', 'kernel', '-D', '../UniXNU-uke', '--skip-prelink'])
+          ctx = Context(args)
+          modules = feeds.resolve(ctx)
+          env = dict(os.environ)
+          for layer in (kernel.linux_env(ctx), kernel.xnu_env(ctx), kernel.version_env(modules, ctx)):
+              env.update(layer)
+          env['PATH'] = kernel.toolchain_path(env.get('PATH'))
+          keys = ('PATH', 'CLT_PREFIX', 'XCTOOLCHAIN_PREFIX', 'XNU_TOOLCHAIN_BIN', 'UNIXNU_SDKROOT',
+                  'UNIXNU_SDK_VERSION', 'UNIXNU_PLATFORM_PATH', 'CROSS_CLANG', 'DARWIN_TRIPLE',
+                  'CROSS_EXTRA_FLAGS', 'CCC_OVERRIDE_OPTIONS', 'UNIXNU_XNU_ARCH', 'UNIXNU_IOS_VERSION',
+                  'UNIXNU_XNU_DARWIN', 'UNIXNU_XNU_VERSION', 'UNIXNU_XNU_TARGET')
+          for key in keys:
+              if key in env:
+                  print(f'export {key}={shlex.quote(str(env[key]))}')
+          for key, value in sorted(env.items()):
+              if key.startswith('XNU_') and key not in keys:
+                  print(f'export {key}={shlex.quote(str(value))}')
+          PY
+          . ../reference-env.sh
+          cd "$TREE"
+          python3 scripts/build-fileset-reference-27.py
+          REF="build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"
+          test -f "$REF" || { echo "::error::$REF not produced"; exit 1; }
+          ls -l "$REF" "$(readlink -f "$REF")"
+          sha256sum "$(readlink -f "$REF")"
+          df -h "$GITHUB_WORKSPACE" / || df -h
+
+      - name: Stage the reference for the artifact
+        run: |
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          REF="UniXNU/out/uke/$OSSEG/uke-userland/tree/build/xnu/fileset-reference/mach.release.bcm2837.unstripped.noctf"
+          OUT="deliver/refer/apple-fileset-reference"
+          mkdir -p "$OUT"
+          # Resolve the symlink: the artifact carries the real Mach-O.
+          cp -L "$REF" "$OUT/2f9eabe43241bb9b64d367151d79d660e81e3ec7fee8399c3f37a0f5ba3b5aa8.macho"
+          ( cd deliver && sha256sum "refer/apple-fileset-reference/2f9eabe43241bb9b64d367151d79d660e81e3ec7fee8399c3f37a0f5ba3b5aa8.macho" > SHA256SUMS )
+          cat deliver/SHA256SUMS
+          ls -l "$OUT"
+          {
+            echo '### fileset reference'
+            echo '```'
+            cat deliver/SHA256SUMS
+            ls -l "$OUT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the reference (90-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: uke-fileset-reference
+          path: deliver/
+          retention-days: 90
+          if-no-files-found: error
