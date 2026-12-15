@@ -716,7 +716,13 @@ jobs:
           import hashlib, json, os, subprocess
           from pathlib import Path
           ROOT = Path(__file__).resolve().parents[1]
-          SRC = ROOT / 'drivers/ShengUfs/NativeUfs.cpp'
+          # The tree does not link drivers/ShengUfs when component:ShengUfs is
+          # stripped; the source exists in the device checkout (UNIXNU_DEVICE,
+          # exported by the driver's archive step). Quoted local includes
+          # resolve next to the source file.
+          SRC = Path(os.environ.get('UNIXNU_DEVICE', ROOT)) / 'drivers/ShengUfs/NativeUfs.cpp'
+          if not SRC.is_file():
+              raise SystemExit(f'::error::{SRC} missing (device checkout must carry drivers/ShengUfs)')
           OUT = ROOT / 'build/sheng-ufs'; OUT.mkdir(parents=True, exist_ok=True)
           REC = 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
           record = json.loads((ROOT / REC).read_text().strip().rstrip(','))
@@ -737,7 +743,7 @@ jobs:
               elif not arg.startswith('-W'):
                   command.append(arg)
               i += 1
-          command += ['-mgeneral-regs-only', '-I' + str(ROOT / 'drivers/ShengUfs')]
+          command += ['-mgeneral-regs-only', '-I' + str(SRC.parent)]
           # Public storage headers: kernel.py runs prepare-storage-headers.py
           # (default output build/storage-abi) before the archive builders.
           command.append('-I' + str(ROOT / 'build/storage-abi/include'))
