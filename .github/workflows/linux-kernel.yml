@@ -159,8 +159,15 @@ jobs:
           # force-loads libShengUfs.a / libNativeLegacyDisplay.late.a and
           # the main link dies undefined-symbols. Append =y for both to the
           # SOURCE bootstrap_defconfig (last-wins over its unset lines):
-          printf '%s\n' 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' \
-                       'CONFIG_XNU_NATIVE_UFS=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          # NOTE: NATIVE_UFS deliberately NOT appended (run 49519099370):
+          # with the corecrypto outer gate open, its force-load gate fires
+          # `test -f libShengUfs.a` -- but that archive is only produced by
+          # component:ShengUfs -> build-sheng-source-storage.py, which needs
+          # the gitignored signed root-policy inputs (absent in CI; board
+          # root_policies stripped above). Cold UFS archive is unbuildable
+          # here; _native_source_storage_start is a guarded weak_import in
+          # the patched XNU, so link tolerance is the empirical question.
           # CRITICAL outer gate (local audit + macOS attempt-13 zero-effect):
           # EVERY force-load in build-xnu-4k-baseline.sh (:654 UFS, :682
           # legacy display, ...) sits inside
@@ -172,6 +179,13 @@ jobs:
           # archive builders just produced.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -6 UniXNU-uke/configs/bootstrap_defconfig
+          # Same cold-archive constraint for the userland (STEM) build: its
+          # defconfig sets NATIVE_UFS=y, whose gate test-fails on the missing
+          # libShengUfs.a. Append the unset to the SOURCE userland defconfig
+          # (last-wins). RamBlock/root via RamBlock stays on; NativeUfs
+          # personality is off for this Linux build-test kernel.
+          printf '%s\n' '# CONFIG_XNU_NATIVE_UFS is not set' >> UniXNU-uke/configs/uke-userland_defconfig
+          tail -3 UniXNU-uke/configs/uke-userland_defconfig
           # Devauth pin reconcile (runner copy only, chair-verified): the
           # tablet /vendor/firmware_mnt devauth.mdt+b08 differ from the
           # package/KeyboardAuthFirmware.json pins (other 8 files match);
@@ -431,7 +445,7 @@ jobs:
           LATE="$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
           if [ -f "$LATE" ]; then
             echo "--- nm legacy late archive (uke_boot_stage) ---"
-            { "$UNIXNU_TOOLCHAIN/llvm/bin/llvm-nm" -g "$LATE" 2>/dev/null || nm -g "$LATE" 2>/dev/null || true; } | grep -i "uke_boot_stage" | head -20 || true
+            { "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$LATE" 2>&1 || "$UNIXNU_TOOLCHAIN/llvm/bin/llvm-nm" -g "$LATE" 2>&1 || nm -g "$LATE" 2>&1 || true; } | grep -i "uke_boot_stage" | head -20 || true
           else
             echo "legacy late archive absent: $LATE"
           fi
@@ -527,9 +541,27 @@ jobs:
         # --data-ramdisk (seed binding needs the macOS-built Data seed,
         # out of scope for this Linux kernel-build test).
         run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          FULLWORK="out/uke/$OSSEG/$STEM"
           ./unixnu defconfig "${{ inputs.defconfig || 'uke-userland_defconfig' }}" -D ../UniXNU-uke
+          grep -nE 'LEGACY_DISPLAY|NATIVE_UFS|BUILD_ARCHIVES|CORECRYPTO14' "$FULLWORK/.config" | tail -8 || true
           ./unixnu status
+          set +e
           ./unixnu build kernel -D ../UniXNU-uke
+          ec=$?
+          set -e
+          echo "userland build kernel exit=$ec"
+          LATE="$FULLWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
+          if [ -f "$LATE" ]; then
+            echo "--- nm legacy late archive (uke_boot_stage) ---"
+            { "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$LATE" 2>&1 || "$UNIXNU_TOOLCHAIN/llvm/bin/llvm-nm" -g "$LATE" 2>&1 || nm -g "$LATE" 2>&1 || true; } | grep -i "uke_boot_stage" | head -20 || true
+          else
+            echo "legacy late archive absent: $LATE"
+          fi
+          echo "--- kernel.log force_load / archive lines ---"
+          grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
+          test "$ec" = "0"
           df -h "$GITHUB_WORKSPACE" / || df -h
 
       - name: Record the result (local only, no artifact upload)
