@@ -730,13 +730,35 @@ if HID_SOURCE:
                 ('-I', str(SRC / 'headers/include')))
     board_objects.append(board_dir / 'UkePenBleBridge.o')
 # Touch transport, protocol and the vendor firmware object generated from the device cache.
-# Keep the embedded image within the contiguous __PRELINK_TEXT range on 24A446.
+# The embedded image is read-only data: the section surgery below moves it out of __TEXT
+# into its own mapping, so native __TEXT stays within the contiguous __PRELINK_TEXT
+# window the 24A446 collection leaves free instead of growing the hole past its largest run.
 print(run(['python3', ROOT / 'scripts/gen-touch-firmware.py', '--compress'], text=True), end='')
 for source in (ROOT / 'drivers/QcomGeniSpi/GeniSpi.c', ROOT / 'drivers/ShengNovatekTouch/NvtProtocol.c',
                ROOT / 'drivers/ShengNovatekTouch/NvtTouchCore.c', ROOT / 'build/native-touch/NvtFirmware.c'):
     obj = board_dir / (source.stem + '.o')
     compile_c(source, obj)
     board_objects.append(obj)
+# Same surgery as the Iris objects below: keep section ordinals and relocations intact while
+# relocating the compiled const image, landing it in __UNIXNU_RO alongside the VPU firmware.
+touch_obj = board_dir / 'NvtFirmware.o'
+raw = bytearray(touch_obj.read_bytes())
+magic, cpu, _, kind, count = struct.unpack_from('<5I', raw)
+require((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 1), f'{touch_obj}: expected ARM64 Mach-O object')
+at, moved = 32, 0
+for _ in range(count):
+    command, length = struct.unpack_from('<2I', raw, at)
+    if command == 0x19:  # LC_SEGMENT_64
+        sections, = struct.unpack_from('<I', raw, at + 64)
+        for section in range(at + 72, at + 72 + 80 * sections, 80):
+            name = raw[section:section + 16].rstrip(b'\0')
+            segment = raw[section + 16:section + 32].rstrip(b'\0')
+            if (segment, name) == (b'__TEXT', b'__const'):
+                raw[section + 16:section + 32] = b'__UNIXNU_RO'.ljust(16, b'\0')
+                moved += 1
+    at += length
+require(moved >= 1, f'{touch_obj}: no __TEXT,__const section holding the touch image')
+touch_obj.write_bytes(raw)
 iris = ROOT / 'drivers/QcomIris'
 iris_linux = iris / 'deps/linux/drivers/media/platform/qcom/iris'
 iris_out = board_dir / 'iris'
