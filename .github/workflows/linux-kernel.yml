@@ -1625,14 +1625,15 @@ jobs:
           grep -qF "_diag_missing(site" "$BOOTWORK/tree/kits/XnuPrelink/fileset_segmented.py" || { echo "::error::P0 diagnostic segmented call sites missing"; exit 1; }
           # P0 pins (FIX-P0-PINS): the unresolved missing targets are the
           # IOService virtual table 0xfffffe0007f06ef0 (run 49746227186, all 37
-          # owners) and 0xfffffe0007e00ad8 (run 49805544177, AppleARMPlatform).
-          # Record the provable identities in the kit's reviewed-data fixture:
-          # those two data targets plus 19 functions whose PAC-checked shape is
-          # unique and equal to the native kernel's only function with the
-          # pinned symbol. No policy budget is raised; anchors are
-          # count-asserted in the script.
+          # owners), 0xfffffe0007e00ad8 (run 49805544177, AppleARMPlatform) and
+          # the IOCommand virtual table 0xfffffe0007ecbf78 (runs 49815879097 /
+          # 49815912132, both tracks). Record the provable identities in the
+          # kit's reviewed-data fixture: those data targets plus the kernel
+          # functions reviewed with their native symbols (the _kfree_type_var_impl
+          # entry is disambiguated by native_sha256). No policy budget is
+          # raised; anchors are count-asserted in the script.
           python3 ../UniXNU-uke/scripts/fix-p0-vtable.py "$BOOTWORK/tree/kits/XnuPrelink/fixtures" || { echo "::error::P0 pins patch failed"; exit 1; }
-          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==2 and len(p['functions'])==19,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
+          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==3 and len(p['functions'])==30,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST','__ZTV9IOCommand'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
             # QEMU stub archive (QEMU-only source written in Bring-up).
             mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
