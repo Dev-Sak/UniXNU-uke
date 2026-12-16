@@ -696,6 +696,13 @@ jobs:
               '      if [ -f "$ROOT/build/virtio-mmio-block/bindings.json" ] && [ -f "$ROOT/build/ram-block/bindings.json" ]; then\n      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'')
           rep('PY_BINDINGS\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o',
               'PY_BINDINGS\n      else\n        echo "QEMU bring-up waiver: original-storage bindings.json absent (device-only audit inputs); original-binding consistency check skipped"\n      fi\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o')
+          # Pass1 link (run 49909688360): upstream gates the whole archive block
+          # on BOOTSTRAP=0, so the discarded pass1 kernel never saw the QEMU stub
+          # archive and failed with its symbols undefined. The pass1 kernel only
+          # needs to LINK; give it just the explicitly configured extra LD
+          # archives (QEMU stubs), never the crypto/storage force-loads.
+          rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
@@ -714,11 +721,26 @@ jobs:
           cat > UniXNU-uke/scripts/qemu-stubs.c <<'EOF'
           #include <stdbool.h>
           #include <stdint.h>
+          #include <sys/types.h>
           void uke_boot_stage(const char *text) { (void)text; }
           void uke_boot_stage_bind(uintptr_t frame, unsigned width, unsigned height, unsigned stride, unsigned depth) { (void)frame; (void)width; (void)height; (void)stride; (void)depth; }
           void uke_boot_stage_unbind(void) {}
           bool native_backlight_runtime_ready(void) { return false; }
           int sheng_boot_watchdog_policy(void *process, uint64_t scratch) { (void)process; (void)scratch; return 0; }
+          /* Remaining QEMU link inputs. Weak on purpose: on hardware the real
+           * NativeUfs / SourceRootBinding / mockfs definitions are strong and win;
+           * in the QEMU bring-up tree these only need to resolve the link. The
+           * pass1 (bootstrap) kernel is discarded after compile records, and the
+           * final QEMU kernel reaches its root through RamBlock + the Data seed. */
+          __attribute__((weak)) int mockfs_mountroot(void) { return 0; }
+          __attribute__((weak)) void *mockfs_vfsops = 0;
+          __attribute__((weak)) void *mockfs_vnodeop_opv_desc = 0;
+          __attribute__((weak)) int native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes) { if (data) *data = 0; if (bytes) *bytes = 0; return 0; }
+          __attribute__((weak)) int native_ram_block_volume_seed(const char *uuid, dev_t *device, char *path, size_t size, uint64_t *base, uint64_t *bytes, uint8_t digest[32]) { (void)uuid; (void)device; (void)path; (void)size; if (base) *base = 0; if (bytes) *bytes = 0; if (digest) for (int i = 0; i < 32; i++) digest[i] = 0; return 0; }
+          __attribute__((weak)) int native_ufs_store_write(uint64_t rel, uint32_t blocks, const void *src) { (void)rel; (void)blocks; (void)src; return 0; }
+          __attribute__((weak)) int native_ufs_store_write_cached(uint64_t rel, uint32_t blocks, const void *src) { (void)rel; (void)blocks; (void)src; return 0; }
+          __attribute__((weak)) int native_verified_block_root_authorized(dev_t device) { (void)device; return 0; }
+          __attribute__((weak)) int native_verified_block_volume_device(const char *uuid, dev_t *device, char *path, size_t size) { (void)uuid; if (device) *device = 0; if (path && size) path[0] = 0; return 0; }
           EOF
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
           # PL011 console: pe_serial.c compiles the arm,pl011 entry only under
@@ -1072,6 +1094,13 @@ jobs:
               '      if [ -f "$ROOT/build/virtio-mmio-block/bindings.json" ] && [ -f "$ROOT/build/ram-block/bindings.json" ]; then\n      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'')
           rep('PY_BINDINGS\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o',
               'PY_BINDINGS\n      else\n        echo "QEMU bring-up waiver: original-storage bindings.json absent (device-only audit inputs); original-binding consistency check skipped"\n      fi\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o')
+          # Pass1 link (run 49909688360): upstream gates the whole archive block
+          # on BOOTSTRAP=0, so the discarded pass1 kernel never saw the QEMU stub
+          # archive and failed with its symbols undefined. The pass1 kernel only
+          # needs to LINK; give it just the explicitly configured extra LD
+          # archives (QEMU stubs), never the crypto/storage force-loads.
+          rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
