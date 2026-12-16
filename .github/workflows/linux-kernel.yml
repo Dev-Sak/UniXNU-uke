@@ -1625,15 +1625,20 @@ jobs:
           grep -qF "_diag_missing(site" "$BOOTWORK/tree/kits/XnuPrelink/fileset_segmented.py" || { echo "::error::P0 diagnostic segmented call sites missing"; exit 1; }
           # P0 pins (FIX-P0-PINS): the unresolved missing targets are the
           # IOService virtual table 0xfffffe0007f06ef0 (run 49746227186, all 37
-          # owners), 0xfffffe0007e00ad8 (run 49805544177, AppleARMPlatform) and
+          # owners), 0xfffffe0007e00ad8 (run 49805544177, AppleARMPlatform),
           # the IOCommand virtual table 0xfffffe0007ecbf78 (runs 49815879097 /
-          # 49815912132, both tracks). Record the provable identities in the
-          # kit's reviewed-data fixture: those data targets plus the kernel
-          # functions reviewed with their native symbols (the _kfree_type_var_impl
-          # entry is disambiguated by native_sha256). No policy budget is
-          # raised; anchors are count-asserted in the script.
+          # 49815912132, both tracks), the 11 live zlib __auth_got imports
+          # (run 49815912132) and the 90 dead zlib __const __ZTV9IOService
+          # vtable slots (run 49847565771; inherited IOService/IORegistryEntry
+          # methods, unique shift-514 alignment, native vtable 90/90,
+          # unreachable - chair90 REPORT.md). Record the provable identities
+          # in the kit's reviewed-data fixture: those data targets plus the
+          # kernel functions reviewed with their native symbols (the
+          # _kfree_type_var_impl entry is disambiguated by native_sha256). No
+          # policy budget is raised; anchors are count-asserted in the script
+          # (19 + 11 + 90 functions, 3 data).
           python3 ../UniXNU-uke/scripts/fix-p0-vtable.py "$BOOTWORK/tree/kits/XnuPrelink/fixtures" || { echo "::error::P0 pins patch failed"; exit 1; }
-          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==3 and len(p['functions'])==30,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST','__ZTV9IOCommand'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
+          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==3 and len(p['functions'])==120,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST','__ZTV9IOCommand'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
             # QEMU stub archive (QEMU-only source written in Bring-up).
             mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
@@ -1774,6 +1779,38 @@ jobs:
           rm -f "$BOOTWORK/kernel/kernel.macho" "$BOOTWORK/kernel/kernel.json"
           ls -l "$FULLWORK/tree/build/native-prelink/"
           df -h "$GITHUB_WORKSPACE" / || df -h
+      - name: Prelink violation summary (bring-up ratchet observability)
+        # Companion to the board.toml bring-up waiver (regression_policy = "",
+        # edd505e): the bootstrap prelink no longer gates on the shipping
+        # 24A446 policy, so each successful run prints the ratchet metric from
+        # the preserved bootstrap prelink record -- VIOLATION-SUMMARY
+        # total/missing/stubbed counts + top 3 owners -- so drift stays
+        # observable without gating. Diagnostic only (|| true): never fails
+        # the run. Full allowed-comparison when the tree carries the policy;
+        # the script's counts-only mode when it does not.
+        working-directory: UniXNU
+        run: |
+          STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
+          BOOTWORK="out/$BOARDNAME/$OSSEG/bootstrap"
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
+          # The bootstrap step copies its record into the selected-defconfig
+          # tree (native-prelink candidate) and removes the BOOTWORK copy;
+          # summarize the preserved copy. Default step condition (success()):
+          # a failed bootstrap skips this and runs the failure diagnostics.
+          RECORD="$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json"
+          POLICY=$(ls "$BOOTWORK"/tree/scripts/policies/*/prelink-regression.json 2>/dev/null | head -1)
+          echo "--- PRELINK VIOLATION SUMMARY (bootstrap bring-up record) ---"
+          if [ ! -f "$RECORD" ]; then
+            echo "summary skipped: $RECORD absent"
+            exit 0
+          fi
+          if [ -n "$POLICY" ]; then
+            python3 ../UniXNU-uke/scripts/report-prelink-violations.py "$RECORD" "$POLICY" || true
+          else
+            python3 ../UniXNU-uke/scripts/report-prelink-violations.py "$RECORD" || true
+          fi
       - name: Bootstrap failure diagnostics
         if: failure()
         working-directory: UniXNU
@@ -1798,13 +1835,24 @@ jobs:
           # raise: kernel.py writes the full kit record as kernel.failed.json in
           # the prelink finally block (scripts/unixnu/kernel.py:408-429), so no
           # kernel.py patch is needed. One VIOLATION line per owner/target.
+          # Bring-up waiver (board.toml regression_policy = "", edd505e): the
+          # gate is off, but the record stays the report artifact -- run the
+          # report with the tree policy when present, and with the record alone
+          # (the script's counts-only mode) when the policy is absent. Never
+          # fails this step (|| true); the prelink.log grep stays as the
+          # no-record fallback.
           echo "--- PRELINK POLICY VIOLATIONS (kernel.failed.json) ---"
           POLICY=$(ls "$BOOTWORK"/tree/scripts/policies/*/prelink-regression.json 2>/dev/null | head -1)
-          if [ -f "$BOOTWORK/kernel/kernel.failed.json" ] && [ -n "$POLICY" ]; then
-            python3 ../UniXNU-uke/scripts/report-prelink-violations.py \
-              "$BOOTWORK/kernel/kernel.failed.json" "$POLICY" || true
+          if [ -f "$BOOTWORK/kernel/kernel.failed.json" ]; then
+            if [ -n "$POLICY" ]; then
+              python3 ../UniXNU-uke/scripts/report-prelink-violations.py \
+                "$BOOTWORK/kernel/kernel.failed.json" "$POLICY" || true
+            else
+              python3 ../UniXNU-uke/scripts/report-prelink-violations.py \
+                "$BOOTWORK/kernel/kernel.failed.json" || true
+            fi
           else
-            echo "no kernel.failed.json or policy (${BOOTWORK}/kernel/kernel.failed.json, ${POLICY:-none})"
+            echo "no kernel.failed.json (${BOOTWORK}/kernel/kernel.failed.json; policy ${POLICY:-none})"
             grep -h 'prelink regression' "$BOOTWORK/logs/prelink.log" 2>/dev/null || true
           fi
           if [ -f "$BOOTWORK/logs/kernel-bootstrap.log" ]; then

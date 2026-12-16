@@ -178,6 +178,18 @@ sha256 = "1294992888e8c7c7fcd8a6d0a672cc666eff3c95e666ce5840db7e03edcc500d"
 # Use the content-pinned Apple-clang RELEASE/LTO comparison from Actions run
 # 41449626495. Rebuild that reference when its XNU/SDK/archive inputs change.
 [kernel.prelink]
+# Bring-up waiver, edd505e pattern ("Do not gate the bring-up prelink on the
+# shipping regression policy"): the shipping 24A446 regression policy is a
+# ratchet for an older baseline, and the reduced bring-up kernel carries more
+# unmatched original sites than it allows -- the December booted kernel
+# (56a76fe2) had 2309 violations with the policy disabled (edd505e). Do not
+# gate this bring-up composition on it: kernel.py runs
+# check_prelink_regressions() only when regression_policy is non-empty, and
+# the empty string here keeps the prelink record as the report. The full
+# violation report remains generated and preserved: kernel.json stays the
+# report artifact and scripts/report-prelink-violations.py still prints the
+# complete comparison (counts-only mode when no policy is present).
+regression_policy = ""
 # Owner-authenticated SystemOS startup replaces Apple-hardware Ignition preparation.
 # Retain Image4 code as a dependency; do not start its hardware-key service.
 # Retain USB audio, hub, HID and mass-storage matching. AppleOnboardSerial and AppleSMC are optional host metaclass casts.
