@@ -1117,6 +1117,7 @@ jobs:
           root = "ROOT = Path(__file__).resolve().parents[1]\n"
           assert source.count(root) == 1, source.count(root)
           source = source.replace(root, root + "BOOTSTRAP_STUB_MODE = (ROOT / 'build/.bootstrap-stub-mode').is_file()\n")
+          source = source.replace(root, root + "print('BOOTSTRAP_STUB_MODE' if BOOTSTRAP_STUB_MODE else 'normal')\n")
           old_stage = ("stage_source = KITS / 'UkeBootStages.cpp'\n"
                        "stage_object = OUT / 'UkeBootStages.o'\n"
                        "compile_cpp(stage_source, stage_object, ('-I', str(ROOT / 'scripts')))\n"
@@ -1130,6 +1131,9 @@ jobs:
           old_tail = "'TouchProbe.cpp')]\n"
           assert source.count(old_tail) == 1, source.count(old_tail)
           source = source.replace(old_tail, "'TouchProbe.cpp') if not (BOOTSTRAP_STUB_MODE and name == 'UkeSleep.cpp')]\n")
+          loop_head = "    compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)\n"
+          assert source.count(loop_head) == 1, source.count(loop_head)
+          source = source.replace(loop_head, "    if BOOTSTRAP_STUB_MODE and stem == 'UkeSleep':\n        continue\n" + loop_head)
           p.write_text(source)
           print('display builder bootstrap-stub-mode skips wired')
           PY
@@ -1562,8 +1566,8 @@ jobs:
           void uke_boot_stage(const char *text) { (void)text; }
           void uke_boot_stage_bind(uintptr_t frame, unsigned width, unsigned height, unsigned stride, unsigned depth) { (void)frame; (void)width; (void)height; (void)stride; (void)depth; }
           void uke_boot_stage_unbind(void) {}
-          bool uke_platform_sleep_ready(void) { return false; }
-          void uke_sleep_probe(void) {}
+          __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
+          __attribute__((weak)) void uke_sleep_probe(void) {}
           volatile unsigned gStageCount;
           uintptr_t gFrame;
           uint32_t gWakeIntid;
@@ -1658,6 +1662,10 @@ jobs:
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
           echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
+          echo "--- bootstrap stub mode / UkeSleep in legacy archive ---"
+          grep -h "BOOTSTRAP_STUB_MODE" "$BOOTWORK/logs/archive-16-build-native-legacy-display-27.log" 2>/dev/null | head -2 || echo "archive-16 log absent or no marker line"
+          printf 'UkeSleep symbols in legacy archive: '
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" "$LATE" 2>/dev/null | grep -c "UkeSleep" || true
           echo "--- slice architecture (archive vs kernel object) ---"
           for a in "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"; do
             echo "== $a"
@@ -1895,6 +1903,10 @@ jobs:
           grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
           wc -l /tmp/undefined-userland.txt || true
           cat /tmp/undefined-userland.txt || true
+          echo "--- bootstrap stub mode / UkeSleep in legacy archive ---"
+          grep -h "BOOTSTRAP_STUB_MODE" "$BOOTWORK/logs/archive-16-build-native-legacy-display-27.log" 2>/dev/null | head -2 || echo "archive-16 log absent or no marker line"
+          printf 'UkeSleep symbols in legacy archive: '
+          "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" "$LATE" 2>/dev/null | grep -c "UkeSleep" || true
           echo "--- slice architecture (archive vs kernel object) ---"
           for a in "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"; do
             echo "== $a"
