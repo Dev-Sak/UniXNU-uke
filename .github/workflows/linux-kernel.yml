@@ -1059,6 +1059,34 @@ jobs:
           perl -pi -e 's/"version": "OS3\.0\.306\.0\.WOZCNXM",/"version": "BTFW.MOSELLE.1.2.0-00268.2-PATCHZ-1.76686.23 (our unit OS2.0.201; package manifest was OS3.0.306)",/' UniXNU-uke/firmware/bluetooth/manifest.json
           grep -q 'BTFW.MOSELLE' UniXNU-uke/firmware/bluetooth/manifest.json
           echo "BT source unskip + bounded wait + manifest pins reconciled"
+          # Bootstrap stub mode (marker made in the Bootstrap step): skip the
+          # two real providers so the strong stub definitions are the sole
+          # providers. Userland tree has no marker -> compiles as before.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('UniXNU-uke/scripts/build-native-legacy-display-27.py')
+          source = p.read_text()
+          root = "ROOT = Path(__file__).resolve().parents[1]\n"
+          assert source.count(root) == 1, source.count(root)
+          source = source.replace(root, root + "BOOTSTRAP_STUB_MODE = (ROOT / 'build/.bootstrap-stub-mode').is_file()\n")
+          old_stage = ("stage_source = KITS / 'UkeBootStages.cpp'\n"
+                       "stage_object = OUT / 'UkeBootStages.o'\n"
+                       "compile_cpp(stage_source, stage_object, ('-I', str(ROOT / 'scripts')))\n"
+                       "input_objects.append(stage_object)\n")
+          assert source.count(old_stage) == 1, source.count(old_stage)
+          new_stage = ("if BOOTSTRAP_STUB_MODE:\n"
+                       "    print('bootstrap stub mode: skipping UkeBootStages.cpp')\n"
+                       "else:\n"
+                       + ''.join('    ' + line + '\n' for line in old_stage.splitlines()))
+          source = source.replace(old_stage, new_stage)
+          old_tail = "'TouchProbe.cpp')]\n"
+          assert source.count(old_tail) == 1, source.count(old_tail)
+          source = source.replace(old_tail, "'TouchProbe.cpp') if not (BOOTSTRAP_STUB_MODE and name == 'UkeSleep.cpp')]\n")
+          p.write_text(source)
+          print('display builder bootstrap-stub-mode skips wired')
+          PY
+          python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after stub-mode patch"; exit 1; }
+          grep -q "BOOTSTRAP_STUB_MODE and name == 'UkeSleep.cpp'" UniXNU-uke/scripts/build-native-legacy-display-27.py
           # HID silent fallback (chair): when the board selects ShengHidInput the
           # stub-only branch must fail loudly instead of linking weak stubs.
           n4=$(grep -c "compile_c(ROOT / 'kits/uke/HidInputStubs.c'" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)
@@ -1397,6 +1425,11 @@ jobs:
             "$QAR" rcs "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a" "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
             ls -l "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a"
           else
+            # Bootstrap stub mode: the display builder must not compile the real
+            # UkeBootStages.cpp/UkeSleep.cpp providers (strong stubs above are
+            # their sole providers in this tree).
+            mkdir -p "$BOOTWORK/tree/build"
+            touch "$BOOTWORK/tree/build/.bootstrap-stub-mode"
             test -f "$BOOTWORK/tree/scripts/prepare-uke-gmu.py"
             python3 "$BOOTWORK/tree/scripts/prepare-uke-gmu.py" --force
             test -f "$BOOTWORK/tree/build/sheng-gmu/ShengGmuSource.h"
@@ -1473,10 +1506,19 @@ jobs:
           // Weak no-ops (bootstrap only): strong legacy-archive definitions win
           // when force-loaded; otherwise these satisfy the link. Weak never
           // causes a duplicate-symbol error.
-          __attribute__((weak)) void uke_boot_stage(const char *text) { (void)text; }
-          __attribute__((weak)) void uke_boot_stage_bind(uintptr_t frame, unsigned width, unsigned height, unsigned stride, unsigned depth) { (void)frame; (void)width; (void)height; (void)stride; (void)depth; }
-          __attribute__((weak)) void uke_boot_stage_unbind(void) {}
-          __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
+          // STRONG no-ops for every global exported by UkeBootStages.cpp and
+          // UkeSleep.cpp (bootstrap only). The bootstrap tree runs with
+          // build/.bootstrap-stub-mode, so those stems are not compiled there:
+          // sole providers, no duplicate-symbol ambiguity for the boot-stage
+          // trio. Signatures copied from the sources.
+          void uke_boot_stage(const char *text) { (void)text; }
+          void uke_boot_stage_bind(uintptr_t frame, unsigned width, unsigned height, unsigned stride, unsigned depth) { (void)frame; (void)width; (void)height; (void)stride; (void)depth; }
+          void uke_boot_stage_unbind(void) {}
+          bool uke_platform_sleep_ready(void) { return false; }
+          void uke_sleep_probe(void) {}
+          volatile unsigned gStageCount;
+          uintptr_t gFrame;
+          uint32_t gWakeIntid;
           void native_source_storage_start(void) {}
           void uke_gunyah_wdt_sleep_tick(void) {}
           void boot_diag_shot_tick(unsigned now, unsigned diag) { (void)now; (void)diag; }
