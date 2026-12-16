@@ -573,12 +573,12 @@ void worker(void *,wait_result_t) {
         }
     }
     e=powerOn();
-    if(e==EAGAIN && native_gpu_addon_stage<1) {
+    if(e==-EAGAIN && native_gpu_addon_stage<1) {
         /* The addon mount supplies the shared rails; if a stage flip happens, retry once instead of
          * waiting for a transport request that cannot come before phase 2. Bounded. */
         int seen=native_gpu_addon_stage;uint64_t end=nowNs(nullptr)+30000000000ULL;
         while(native_gpu_addon_stage==seen && native_gpu_addon_stage<1 && nowNs(nullptr)<end)waitUntil(nullptr,nowNs(nullptr)+10000000ULL);
-        if(native_gpu_addon_stage>seen)e=powerOn();
+        if(native_gpu_addon_stage>seen){(void)powerOff();e=powerOn();}
     }
     if(e)(void)powerOff();powerResult(true,e);
     uint64_t health=nowNs(nullptr)+1000000000ULL,closeAt=0;
