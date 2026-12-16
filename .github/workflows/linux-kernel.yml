@@ -764,32 +764,6 @@ jobs:
           perl -pi -e 's/1294992888e8c7c7fcd8a6d0a672cc666eff3c95e666ce5840db7e03edcc500d/27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee/g' UniXNU-uke/board.toml UniXNU-uke/scripts/data/uke-gpu-inputs.json UniXNU-uke/scripts/prepare-uke-gmu.py UniXNU-uke/proprietary-files.txt
           grep -q '27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee' UniXNU-uke/board.toml
           echo "ZAP pin reconciled to tablet set in runner copies"
-          # Auth-ptr references the linker cannot bind (chair): neutralize the
-          # two patch sites that need no provider. Sleep-readiness becomes an
-          # inert condition (braces kept); the source-storage bootstrap call is
-          # dropped (its declaration stays). The boot-stage trace family is NOT
-          # stripped here: its patch defines the stage functions in
-          # arm_vm_init.c and is referenced from many patched files; the
-          # cpusubtype diagnostic decides that case.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('UniXNU-uke/patches/xnu-12377/uke-sleep-readiness.patch')
-          text = p.read_text()
-          old = '+\t\tif (sleepDisabled && uke_platform_sleep_ready && uke_platform_sleep_ready()) {\n'
-          assert text.count(old) == 1, text.count(old)
-          p.write_text(text.replace(old, '+\t\tif (0) {\n'))
-          p = Path('UniXNU-uke/patches/xnu-12377/source-storage-runtime.patch')
-          text = p.read_text()
-          old = '+\tif (&native_source_storage_start)\n+\t\tnative_source_storage_start();\n'
-          assert text.count(old) == 1, text.count(old)
-          text = text.replace(old, '+\t/* source storage runtime not linked in this bring-up kernel */\n')
-          header = '@@ -796,2 +796,6 @@'
-          assert text.count(header) == 1, text.count(header)
-          p.write_text(text.replace(header, '@@ -796,2 +796,5 @@'))
-          print('patch sites neutralized: sleep-readiness, source-storage')
-          PY
-          grep -q 'if (0) {' UniXNU-uke/patches/xnu-12377/uke-sleep-readiness.patch
-          if grep -q 'native_source_storage_start();' UniXNU-uke/patches/xnu-12377/source-storage-runtime.patch; then echo "::error::source-storage call still in patch"; exit 1; fi
           # Prelink fileset reference: emit_prelink.py:335 reads the path
           # unconditionally (--allow-missing only tolerates missing matched
           # symbols in the report, fileset_emit.py:765-774). Restore the
