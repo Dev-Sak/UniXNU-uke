@@ -579,6 +579,7 @@ jobs:
           stubs = """mkdir -p .cache/xnu-work/osfmk/arm64
           cat > .cache/xnu-work/osfmk/arm64/uke_link_stubs.c <<'UKE_EOF'
           #include <sys/types.h>
+          #include <stdint.h>
           #include <stdbool.h>
           __attribute__((weak)) void uke_boot_stage(const char *t) { (void)t; }
           __attribute__((weak)) void uke_boot_stage_bind(uintptr_t f, unsigned w, unsigned h, unsigned s, unsigned d) { (void)f; (void)w; (void)h; (void)s; (void)d; }
@@ -589,7 +590,7 @@ jobs:
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
-          rep('python3 scripts/prepare-xnu-source.py', stubs + 'python3 scripts/prepare-xnu-source.py')
+          rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -900,6 +901,7 @@ jobs:
           stubs = """mkdir -p .cache/xnu-work/osfmk/arm64
           cat > .cache/xnu-work/osfmk/arm64/uke_link_stubs.c <<'UKE_EOF'
           #include <sys/types.h>
+          #include <stdint.h>
           #include <stdbool.h>
           __attribute__((weak)) void uke_boot_stage(const char *t) { (void)t; }
           __attribute__((weak)) void uke_boot_stage_bind(uintptr_t f, unsigned w, unsigned h, unsigned s, unsigned d) { (void)f; (void)w; (void)h; (void)s; (void)d; }
@@ -910,7 +912,7 @@ jobs:
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
-          rep('python3 scripts/prepare-xnu-source.py', stubs + 'python3 scripts/prepare-xnu-source.py')
+          rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -1576,8 +1578,10 @@ jobs:
           echo "--- logs dir ---"
           ls -l "$BOOTWORK/logs/" || true
           if [ -f "$BOOTWORK/logs/kernel-bootstrap.log" ]; then
-            echo "--- kernel-bootstrap.log error lines ---"
-            grep -nE "error|Error|failed|FAILED|No such file" "$BOOTWORK/logs/kernel-bootstrap.log" | tail -30 || true
+            echo "--- kernel-bootstrap.log FIRST errors ---"
+            grep -nE ":[0-9]+:[0-9]+: (fatal )?error:|clang: error:|No rule to make target|uke_link_stubs" "$BOOTWORK/logs/kernel-bootstrap.log" | head -40 || true
+            echo "--- kernel-bootstrap.log first 40 lines ---"
+            head -40 "$BOOTWORK/logs/kernel-bootstrap.log" || true
             echo "--- kernel-bootstrap.log last 60 lines ---"
             tail -60 "$BOOTWORK/logs/kernel-bootstrap.log" || true
           else
