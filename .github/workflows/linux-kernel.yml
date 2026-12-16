@@ -2132,6 +2132,11 @@ jobs:
           PY
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
+          echo "--- largest native __DATA symbols (unstripped symtab) ---"
+          NMD="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/CommandLineTools/usr/bin/nm"
+          [ -x "$NMD" ] || NMD="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/llvm/bin/llvm-nm"
+          [ -x "$NMD" ] || NMD=nm
+          "$NMD" -S -m --size-sort "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped" 2>/dev/null | grep -E '__DATA' | tail -30 || true
           echo "--- native __DATA relocation totals ---"
           grep -n "TOTAL:.*__UNIXNU_RW\|bytes moved out of native" "$BOOTWORK/logs/kernel.log" 2>/dev/null | tail -8 || true
           echo "relocator wired in executed baseline: $(grep -c 'relocate-native-data.py' "${EXECUTED_BASELINE:-/dev/null}" 2>/dev/null || true)"
