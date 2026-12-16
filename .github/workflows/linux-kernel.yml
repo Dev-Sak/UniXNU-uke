@@ -666,6 +666,10 @@ jobs:
           __attribute__((weak)) void native_adreno_finish_external(void *prepared) { (void)prepared; }
           __attribute__((weak)) void native_legacy_display_probe(void) {}
           __attribute__((weak)) void native_legacy_display_late_probe(void) {}
+          /* UkeLastLog.c tick==4 replay hook. Real provider: pexpert/arm/pe_init.c
+           * via the old-series zzzzzzzz-last-panic-print.patch, which is not in the
+           * applied xnu-12377 series; weak so a future strong definition wins. */
+          __attribute__((weak)) void pe_print_last_panic_again(void) {}
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
@@ -1015,6 +1019,10 @@ jobs:
           __attribute__((weak)) void native_adreno_finish_external(void *prepared) { (void)prepared; }
           __attribute__((weak)) void native_legacy_display_probe(void) {}
           __attribute__((weak)) void native_legacy_display_late_probe(void) {}
+          /* UkeLastLog.c tick==4 replay hook. Real provider: pexpert/arm/pe_init.c
+           * via the old-series zzzzzzzz-last-panic-print.patch, which is not in the
+           * applied xnu-12377 series; weak so a future strong definition wins. */
+          __attribute__((weak)) void pe_print_last_panic_again(void) {}
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
@@ -2132,6 +2140,14 @@ jobs:
           grep -n "CONFIG_XNU_OWNER_DATA_VOLUME_UUID" "$FULLWORK/.config" || true
           set -e
           echo "userland build kernel exit=$ec"
+          # The build's own output goes to $FULLWORK/logs/kernel.log; on a link
+          # failure make echoes the tail, but a killed pass (run 49859129627
+          # died after LDFILELIST osfmk with no error line) leaves nothing.
+          # Echo the log tail so the step log is diagnosable without artifacts.
+          if [ "$ec" != 0 ] && [ -f "$FULLWORK/logs/kernel.log" ]; then
+            echo "--- kernel.log tail (build exit=$ec) ---"
+            tail -60 "$FULLWORK/logs/kernel.log" || true
+          fi
           LATE="$FULLWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
           if [ -f "$LATE" ]; then
             echo "--- nm legacy late archive (uke_boot_stage) ---"
@@ -2140,55 +2156,60 @@ jobs:
             echo "legacy late archive absent: $LATE"
           fi
           echo "--- exact stub archive provenance ---"
-          S="$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"
+          S="$FULLWORK/tree/build/bringup-stubs/libBringupStubs.a"
           ls -l "$S" 2>&1 || true
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$S" 2>&1 | grep -iE "uke_boot_stage|sleep_ready|source_storage_start" | head -10 || true
           mkdir -p "$RUNNER_TEMP/arx2" && ( cd "$RUNNER_TEMP/arx2" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$S" bringup-stubs.o 2>/dev/null || true )
           echo "--- ptrauth flags: record vs stub compile ---"
-          python3 - "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o.json" <<'PY'
+          PTREC="$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o.json"
+          if [ -f "$PTREC" ]; then
+            python3 - "$PTREC" <<'PY'
           import json, sys
           record = json.loads(open(sys.argv[1]).read().strip().rstrip(','))
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
+          else
+            echo "compile record absent: $PTREC (build stopped before arm_vm_init.o; diagnostic skipped)"
+          fi
           echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
           echo "--- undefined symbols full list (kernel.log) ---"
           grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
           wc -l /tmp/undefined-userland.txt || true
           cat /tmp/undefined-userland.txt || true
           echo "--- kernel link arguments (split-seg flags?) ---"
-          LINKARGS="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.link/mach.development.bcm2837.linkarguments"
+          LINKARGS="$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.link/mach.development.bcm2837.linkarguments"
           if [ -f "$LINKARGS" ]; then
             grep -o -- '-Wl,-add_split_seg_info\|-Wl,-kernel\|-Wl,-threaded_starts_section\|-fuse-ld=[^ ]*' "$LINKARGS" | sort | uniq -c || true
           else
             echo "linkarguments absent: $LINKARGS"
           fi
           echo "--- fips POST HMAC provider presence ---"
-          KERNEL_UNSTRIPPED="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
-          for f in "$KERNEL_UNSTRIPPED" "$BOOTWORK/tree/build/corecrypto-2023/"*.a; do
+          KERNEL_UNSTRIPPED="$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+          for f in "$KERNEL_UNSTRIPPED" "$FULLWORK/tree/build/corecrypto-2023/"*.a; do
             if [ -f "$f" ]; then
               printf '%s: __fips_hmacs occurrences=%s\n' "$(basename "$f")" "$(grep -a -o "__fips_hmacs" "$f" 2>/dev/null | wc -l)"
             fi
           done
           echo "--- bootstrap stub mode / UkeSleep in legacy archive ---"
-          grep -h "BOOTSTRAP_STUB_MODE" "$BOOTWORK/logs/archive-16-build-native-legacy-display-27.log" 2>/dev/null | head -2 || echo "archive-16 log absent or no marker line"
+          grep -h "BOOTSTRAP_STUB_MODE" "$FULLWORK/logs/"archive-*build-native-legacy-display-27.log 2>/dev/null | head -2 || echo "archive native-legacy-display log absent or no marker line"
           printf 'UkeSleep symbols in legacy archive: '
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" "$LATE" 2>/dev/null | grep -c "UkeSleep" || true
           echo "--- slice architecture (archive vs kernel object) ---"
-          for a in "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"; do
+          for a in "$FULLWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" "$FULLWORK/tree/build/bringup-stubs/libBringupStubs.a"; do
             echo "== $a"
             file "$a" 2>/dev/null || true
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$a" 2>/dev/null || true
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/otool" -arch arm64e -hv "$a" 2>/dev/null | head -3 || true
           done
-          file "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" 2>/dev/null || true
+          file "$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" 2>/dev/null || true
           # Exact numeric cpusubtype: ld matches on subtype (nm reads
           # regardless), so compare an archive member with a kernel object.
-          mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
-          for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
+          mkdir -p "$RUNNER_TEMP/arx" && ( cd "$RUNNER_TEMP/arx" && "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar" x "$FULLWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" UkeBootStages.o 2>/dev/null || true )
+          for o in "$RUNNER_TEMP/arx/UkeBootStages.o" "$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o"; do
             echo "== $o"
             "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/lipo" -info "$o" 2>/dev/null || true
           done
-          python3 - "$RUNNER_TEMP/arx/UkeBootStages.o" "$RUNNER_TEMP/arx2/bringup-stubs.o" "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" <<'PY'
+          python3 - "$RUNNER_TEMP/arx/UkeBootStages.o" "$RUNNER_TEMP/arx2/bringup-stubs.o" "$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/arm_vm_init.o" <<'PY'
           import struct, sys
           for name in sys.argv[1:]:
               try:
@@ -2205,7 +2226,7 @@ jobs:
           PY
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
           echo "--- split-segment load command check ---"
-          KERNEL_IMAGE="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+          KERNEL_IMAGE="$FULLWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
           python3 - "$KERNEL_IMAGE" <<'PY'
           import struct, sys
           try:
