@@ -1161,37 +1161,10 @@ jobs:
           # (strong native_ufs_dpu_map) when the bring-up archive exists:
           perl -pi -e "s/if not \\(ROOT \\/ 'build\\/sheng-source-storage\\/libShengSourceStorage\\.a'\\)\\.is_file\\(\\):/if not (ROOT \\/ 'build\\/sheng-source-storage\\/libShengSourceStorage.a').is_file() and not (ROOT \\/ 'build\\/sheng-ufs\\/libShengUfs.a').is_file():/" UniXNU-uke/scripts/build-native-legacy-display-27.py
           grep -n "libShengUfs" UniXNU-uke/scripts/build-native-legacy-display-27.py | head -3
-          # Bluetooth inclusion (chair audit): the unconditional skip left
-          # real uke_bt_firmware_read uncompiled under Package A (no
-          # source-storage archive). Skip ONLY when that archive exists.
-          n2=$(grep -c "if bt_source.name == 'BluetoothFirmware.c':" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)
-          test "$n2" = "1" || { echo "::error::BT skip anchor pre-count $n2 != 1"; exit 1; }
-          perl -pi -e "s/if bt_source\.name == 'BluetoothFirmware\.c':/if bt_source.name == 'BluetoothFirmware.c' and (ROOT \/ 'build\/sheng-source-storage\/libShengSourceStorage.a').is_file():/" UniXNU-uke/scripts/build-native-legacy-display-27.py
-          test "$(grep -c "BluetoothFirmware.c' and (ROOT / 'build/sheng-source-storage/libShengSourceStorage.a').is_file():" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)" = "1" || { echo "::error::BT skip patch did not apply"; exit 1; }
-          python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after BT skip patch"; exit 1; }
-          # Bounded gpu-addon wait (latent hang): BluetoothProbe.cpp:563 waits
-          # forever when the addon mount never runs (stage stays 0). Bound to
-          # 30 s; arm64e series' zzy patch sets stage=1 at first mount.
-          # Exact fixed-string replacement (verifier B: a regex missed
-          # because the literal has nowNs(nullptr)+..., parenthesis after
-          # nullptr). Count-asserted on the exact literal.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('UniXNU-uke/package/BluetoothProbe.cpp')
-          source = p.read_text()
-          old = 'while(native_gpu_addon_stage<1)waitUntil(nullptr,nowNs(nullptr)+10000000ULL);'
-          assert source.count(old) == 1, source.count(old)
-          new = '{ uint64_t btEnd=nowNs(nullptr)+30000000000ULL; while(native_gpu_addon_stage<1 && nowNs(nullptr)<btEnd) waitUntil(nullptr,nowNs(nullptr)+10000000ULL); }'
-          p.write_text(source.replace(old, new))
-          PY
-          test "$(grep -c 'btEnd=nowNs(nullptr)+30000000000ULL' UniXNU-uke/package/BluetoothProbe.cpp || true)" = "1" || { echo "::error::BT bounded wait patch did not apply"; exit 1; }
-          # BT firmware manifest pins -> our unit (OS2.0.201 harvest; same
-          # pattern as devauth/ZAP/video):
-          perl -pi -e 's/3efbd7fa985702982ba3f2fb4e4e37dab2de51b26fa5574d6165f1cd4ec5506d/5b47a009a4bb811fc0d94961c5bc80df0e40bbfece81fbac2a0f81380ecfb273/g; s/3e322d292ca5dac86913a9112d07cf1d1d3757991d8a2760837c36892d43e967/c5eb82573be8f256e8b291b078bb32c3e37eb8aa74b8984b1a23ccb34df7d6b3/g; s/52553c8a4041d4c564e55046c010609198fb3636a21d5a87a8e2df55023c0476/0da6a994a180829d6af64b5539c20153492a6dd488d8b1bcdbce7f3954459867/g' UniXNU-uke/firmware/bluetooth/manifest.json
-          grep -q '5b47a009a4bb811fc0d94961c5bc80df0e40bbfece81fbac2a0f81380ecfb273' UniXNU-uke/firmware/bluetooth/manifest.json
-          perl -pi -e 's/"version": "OS3\.0\.306\.0\.WOZCNXM",/"version": "BTFW.MOSELLE.1.2.0-00268.2-PATCHZ-1.76686.23 (our unit OS2.0.201; package manifest was OS3.0.306)",/' UniXNU-uke/firmware/bluetooth/manifest.json
-          grep -q 'BTFW.MOSELLE' UniXNU-uke/firmware/bluetooth/manifest.json
-          echo "BT source unskip + bounded wait + manifest pins reconciled"
+          # BT source un-skip + bounded stage wait/retry + firmware manifest
+          # pins are committed in source (bb6614f, 5a44ca7); the equivalent
+          # runner patches were deleted here (same-commit rule). The BTFW
+          # secret-staging sha256 asserts below are kept.
           # Bootstrap stub mode (marker made in the Bootstrap step): skip the
           # two real providers so the strong stub definitions are the sole
           # providers. Userland tree has no marker -> compiles as before.
