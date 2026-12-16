@@ -1416,9 +1416,6 @@ jobs:
 
       - name: Bootstrap kernel and prelinked candidate
         working-directory: UniXNU
-        # Mirrors build-kernel.yml `full`: bootstrap_defconfig leaves the
-        # compile records and the prelinked candidate the archive builders
-        # (run via CONFIG_XNU_BUILD_ARCHIVES in the userland pass) need.
         run: |
           STEM=$(printf %s "${{ inputs.defconfig || 'uke-userland_defconfig' }}" | sed 's/_defconfig$//')
           OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
@@ -1593,8 +1590,32 @@ jobs:
           ec=$?
           set -e
           echo "bootstrap build kernel exit=$ec"
-          if [ "$ec" != "0" ]; then
-          set +e
+          test "$ec" = "0"
+          test -f "$BOOTWORK/kernel/kernel.macho"
+          test -f "$BOOTWORK/kernel/kernel.json"
+          mkdir -p "$FULLWORK/tree/build/native-prelink"
+          cp "$BOOTWORK/kernel/kernel.macho" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.macho"
+          cp "$BOOTWORK/kernel/kernel.json" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.json"
+          cp "$BOOTWORK/kernel/kernel.macho" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.macho"
+          cp "$BOOTWORK/kernel/kernel.json" \
+             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json"
+          rm -f "$BOOTWORK/kernel/kernel.macho" "$BOOTWORK/kernel/kernel.json"
+          ls -l "$FULLWORK/tree/build/native-prelink/"
+          df -h "$GITHUB_WORKSPACE" / || df -h
+      - name: Bootstrap failure diagnostics
+        if: failure()
+        working-directory: UniXNU
+        env:
+          DEFCONFIG_NAME: ${{ inputs.defconfig || 'uke-userland_defconfig' }}
+        run: |
+          STEM=$(printf %s "$DEFCONFIG_NAME" | sed 's/_defconfig$//')
+          OSSEG=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['os_profile'])")
+          BOARDNAME=$(python3 -c "import tomllib;print(tomllib.load(open('../UniXNU-uke/board.toml','rb'))['board']['name'])")
+          BOOTWORK="out/$BOARDNAME/$OSSEG/bootstrap"
+          FULLWORK="out/$BOARDNAME/$OSSEG/$STEM"
           # The internal pass1 (records/headers) logs to kernel-bootstrap.log,
           # not kernel.log; surface it when pass1 fails early.
           echo "--- logs dir ---"
@@ -1725,24 +1746,6 @@ jobs:
             n=$(find "$BOOTWORK/tree/build" -name '*.a' | while read -r a; do "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -E " T $sym\$"; done | wc -l)
             echo "$sym strong-def count=$n"
           done
-          set -e
-          fi
-          test "$ec" = "0"
-          test -f "$BOOTWORK/kernel/kernel.macho"
-          test -f "$BOOTWORK/kernel/kernel.json"
-          mkdir -p "$FULLWORK/tree/build/native-prelink"
-          cp "$BOOTWORK/kernel/kernel.macho" \
-             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.macho"
-          cp "$BOOTWORK/kernel/kernel.json" \
-             "$FULLWORK/tree/build/native-prelink/native-owner-mobile-graphics-candidate.json"
-          cp "$BOOTWORK/kernel/kernel.macho" \
-             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.macho"
-          cp "$BOOTWORK/kernel/kernel.json" \
-             "$FULLWORK/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json"
-          rm -f "$BOOTWORK/kernel/kernel.macho" "$BOOTWORK/kernel/kernel.json"
-          ls -l "$FULLWORK/tree/build/native-prelink/"
-          df -h "$GITHUB_WORKSPACE" / || df -h
-
       - name: Seed the display ABI observation cache
         working-directory: UniXNU
         run: |
