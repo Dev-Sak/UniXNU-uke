@@ -714,7 +714,13 @@ jobs:
           printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
-          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          # ArmCpu gate (run 49807463095): baseline:171-175 also requires a real
+          # platform driver with ARMCPU=1. The QEMU machine is virt, so use the
+          # ArmVirtPlatform key (uke-qemu_defconfig:65) rather than the hardware
+          # device-tree platform; the bootstrap pass is compile-only
+          # (scripts/unixnu/kernel.py:294).
+          printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_ARMVIRT_PLATFORM=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          test "$(grep -c '^CONFIG_XNU_ARMVIRT_PLATFORM=y' UniXNU-uke/configs/bootstrap_defconfig)" = "1" || { echo "::error::bootstrap ARMVIRT_PLATFORM append did not land exactly once"; exit 1; }
           printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           # Prelink fileset reference: emit_prelink.py:335 reads the path
@@ -1534,6 +1540,8 @@ jobs:
           armcpu = cfg.get('XNU_ARMCPU', False)
           timer = cfg.get('XNU_NATIVE_ARCH_TIMER', False)
           assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
+          platform = cfg.get('XNU_ARMVIRT_PLATFORM', False) or cfg.get('XNU_ARM_DT_PLATFORM', False)
+          assert platform is True, f'QEMU bootstrap platform ARMVIRT={cfg.get("XNU_ARMVIRT_PLATFORM", False)} ARM_DT={cfg.get("XNU_ARM_DT_PLATFORM", False)}'
           assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
           assert cfg.get('XNU_PL011_UART', False) is True, f'QEMU PL011_UART={cfg.get("XNU_PL011_UART", False)}'
           assert cfg.get('XNU_KERNEL_CHAINED_FIXUPS', False) is True, f'QEMU KERNEL_CHAINED_FIXUPS={cfg.get("XNU_KERNEL_CHAINED_FIXUPS", False)}'
