@@ -2794,6 +2794,8 @@ static NativeUfsBlock *gPendingDevice[4];
 static unsigned gPending;
 static bool gPendingAttached[4];
 static char gPendingUuid[4][37];
+// Bring-up only: explicit native-ufs-allow-unverified mode (header-only policy builds).
+static bool gAllowUnverifiedRoot = false;
 static UfsRootPlan gPublicationPlan;
 static NativeUfs *gPendingProvider;
 
@@ -2989,11 +2991,77 @@ static void mediaReportThread (void *, wait_result_t)
   panic ("%s", gMediaReport);
 }
 
+extern "C" int native_verified_block_root_authorized (dev_t device)
+{
+  (void) device;
+  return gAllowUnverifiedRoot ? 1 : 0;
+}
+
+extern "C" int native_verified_block_volume_device (const char *uuid, dev_t *device, char *path, size_t size)
+{
+  if (!uuid || !device || !path || size < 6 || strlen (uuid) != 36) return 0;
+  *device = NODEV;
+  path[0] = 0;
+  if (!gAllowUnverifiedRoot) return 0;
+  // The APFS volume media appears asynchronously after the root window starts.
+  // launchd is loaded immediately after root mount, so wait for the volume.
+  for (unsigned attempt = 0; attempt < 100; ++attempt) {
+    OSDictionary *matching = IOService::serviceMatching ("IOMedia");
+    OSDictionary *properties = OSDictionary::withCapacity (1);
+    OSString *wanted = OSString::withCString (uuid);
+    bool ready = matching && properties && wanted && properties->setObject ("UUID", wanted) &&
+                 matching->setObject ("IOPropertyMatch", properties);
+    OSSafeReleaseNULL (wanted);
+    OSSafeReleaseNULL (properties);
+    OSIterator *iterator = ready ? IOService::getMatchingServices (matching) : nullptr;
+    OSSafeReleaseNULL (matching);
+    dev_t candidate = NODEV;
+    char candidatePath[64] = {};
+    unsigned matches = 0;
+    bool found = false;
+    while (iterator) {
+      OSObject *object = iterator->getNextObject ();
+      if (!object) break;
+      IOService *media = OSDynamicCast (IOService, object);
+      if (!media) continue;
+      if (++matches != 1) {
+        found = false;
+        break;
+      }
+      OSString *identity = OSDynamicCast (OSString, media->getProperty ("UUID"));
+      OSString *name = OSDynamicCast (OSString, media->getProperty (kIOBSDNameKey));
+      OSNumber *mjr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMajorKey));
+      OSNumber *mnr = OSDynamicCast (OSNumber, media->getProperty (kIOBSDMinorKey));
+      if (!identity || strcmp (identity->getCStringNoCopy (), uuid) || !name || !mjr || !mnr ||
+          !name->getLength () || name->getLength () >= sizeof (candidatePath) - 6 ||
+          name->getLength () >= size - 6 || mjr->unsigned64BitValue () > 255 ||
+          mnr->unsigned64BitValue () > 0xffffff) {
+        continue;
+      }
+      candidate = static_cast<dev_t> (makedev (mjr->unsigned32BitValue (), mnr->unsigned32BitValue ()));
+      if (!native_verified_block_root_authorized (candidate)) continue;
+      snprintf (candidatePath, sizeof (candidatePath), "/dev/%s", name->getCStringNoCopy ());
+      found = true;
+    }
+    OSSafeReleaseNULL (iterator);
+    if (found && matches == 1) {
+      *device = candidate;
+      strlcpy (path, candidatePath, size);
+      return 1;
+    }
+    IOSleep (100);
+  }
+  return 0;
+}
+
+
 bool NativeUfs::start (IOService *provider)
 {
-  unsigned probe = 0, rootMode = 0;
+  unsigned probe = 0, rootMode = 0, allowUnverified = 0;
   PE_parse_boot_argn ("native-ufs-probe", &probe, sizeof (probe));
   PE_parse_boot_argn ("native-ufs-root", &rootMode, sizeof (rootMode));
+  PE_parse_boot_argn ("native-ufs-allow-unverified", &allowUnverified, sizeof (allowUnverified));
+  gAllowUnverifiedRoot = allowUnverified == 1;
   native_ufs_probe_requested = probe != 0;
   // Default: match for observability only, never touch the controller. Hardware work runs once,
   // from the root-device personality; the ufshc nub match stays observation-only.
@@ -3187,7 +3255,14 @@ bool NativeUfs::startRoot (IOService *provider)
       }
       return true;
 #else
-      return false; // Root publication requires owner verification in every build.
+      if (!gAllowUnverifiedRoot) {
+        return false; // Root publication requires owner verification in every build.
+      }
+      // Bring-up only: ufsBuildRootPlan already required distinct OS/SystemOS
+      // labels. Leave the UUIDs empty so the publisher waits for any media
+      // descendant of each window instead of a signed volume identity.
+      for (unsigned i = 0; i < gPending; ++i) gPendingUuid[i][0] = 0;
+      return true;
 #endif
     }
     bool schedule () {

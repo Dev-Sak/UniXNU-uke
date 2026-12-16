@@ -1015,6 +1015,13 @@ jobs:
           # Series guard relaxation into the applied xnu-12377 series:
           cp UniXNU-uke/patches/xnu/zzzz-offline-owner-systemos-bringup.patch UniXNU-uke/patches/xnu-12377/
           grep -qx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series || echo 'zzzz-offline-owner-systemos-bringup.patch' >> UniXNU-uke/patches/xnu-12377/series
+          # Root-auth bypass for the unverified UFS path: bsd_init sets
+          # require_rootauth=TRUE for non-macOS unless native-ufs-allow-unverified
+          # is set. The patch ships only for the 17-line series (patches/xnu),
+          # not xnu-12377 - add it LAST so its bsd_init context sees the final tree.
+          cp UniXNU-uke/patches/xnu/offline-owner-root-auth-bypass.patch UniXNU-uke/patches/xnu-12377/
+          grep -qx 'offline-owner-root-auth-bypass.patch' UniXNU-uke/patches/xnu-12377/series || echo 'offline-owner-root-auth-bypass.patch' >> UniXNU-uke/patches/xnu-12377/series
+          tail -3 UniXNU-uke/patches/xnu-12377/series
           tail -2 UniXNU-uke/patches/xnu-12377/series
           # PMGR off (safe unset; builders pin wrong kernelcache) + AES27 archive:
           printf '%s\n' '# CONFIG_XNU_SHENG_PMGR is not set' >> UniXNU-uke/configs/$DEFCONFIG_NAME
