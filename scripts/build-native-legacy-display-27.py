@@ -826,6 +826,36 @@ video_asm.write_text('.section __UNIXNU_RO,__firmware\n.p2align 4\n'
 video_object = iris_out / 'video-firmware.o'
 run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', sdk, '-c', video_asm, '-o', video_object])
 board_objects.append(video_object)
+# Writable storage of the board objects gets the same independently relocated
+# mapping as Iris/ath11k above, so native __DATA (pinned at the collection
+# __DATA va; the first retained kext segment com.apple.kec.Libm,__DATA sits at
+# +0x1e8000) does not grow into retained kext data. Only the 16-byte
+# segment-name field of the listed sections changes: section ordinals,
+# relocations, alignment and contents are untouched, and the blob bytes are
+# identical. __UNIXNU_RW is allocated by the kit (fileset_layout.py:139-148)
+# and mapped RWNX by arm_vm_init (uke-iris-kernel-segments.patch).
+def relocate_data_to_unixnu_rw(objects):
+    for obj_path in sorted(set(objects)):
+        raw = bytearray(obj_path.read_bytes())
+        magic, cpu, _, kind, count = struct.unpack_from('<5I', raw)
+        require((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 1), f'{obj_path}: expected ARM64 Mach-O object')
+        at, moved, freed = 32, 0, 0
+        for _ in range(count):
+            command, length = struct.unpack_from('<2I', raw, at)
+            if command == 0x19:  # LC_SEGMENT_64
+                sections, = struct.unpack_from('<I', raw, at + 64)
+                for section in range(at + 72, at + 72 + 80 * sections, 80):
+                    name = raw[section:section + 16].rstrip(b'\0')
+                    segment = raw[section + 16:section + 32].rstrip(b'\0')
+                    if segment == b'__DATA' and name in (b'__data', b'__bss', b'__common'):
+                        raw[section + 16:section + 32] = b'__UNIXNU_RW'.ljust(16, b'\0')
+                        moved += 1
+                        freed += struct.unpack_from('<Q', raw, section + 40)[0]
+            at += length
+        if moved:
+            print(f'{obj_path.name}: __DATA -> __UNIXNU_RW, {moved} sections, {freed:#x} bytes moved out of native __DATA')
+            obj_path.write_bytes(raw)
+relocate_data_to_unixnu_rw(board_objects)
 input_objects += board_objects
 # USB device mode: the Qualcomm subclass of the original AppleUSBXDCI of this fileset.
 usb_abi = json.loads(Path(__file__).resolve().with_name('usb-xdci-24A446.json').read_text())
@@ -988,6 +1018,7 @@ usb_late = USB_OUT / 'QcomDwc3.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_QcomDwc3.cpp',
      USB_OUT / 'QcomDwc3.o', usb_late])
 input_objects += [usb_late, USB_OUT / 'usb-bindings.o', USB_OUT / 'usb-addresses.o', USB_OUT / 'UsbProbe.o', USB_OUT / 'UkeUsbBoard.o']
+relocate_data_to_unixnu_rw([usb_late, USB_OUT / 'usb-bindings.o', USB_OUT / 'usb-addresses.o', USB_OUT / 'UsbProbe.o', USB_OUT / 'UkeUsbBoard.o'])
 
 print(f'Board drivers: {len(board_objects)} objects')
 stage_source = KITS / 'UkeBootStages.cpp'

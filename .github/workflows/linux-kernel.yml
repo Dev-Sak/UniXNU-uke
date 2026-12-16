@@ -1100,7 +1100,7 @@ jobs:
           """Package A bring-up: compile drivers/ShengUfs/NativeUfs.cpp via
           iokit compile-record replay, WITHOUT NATIVE_VERIFIED_BLOCK defines,
           archive to build/sheng-ufs/libShengUfs.a (baseline force-load path)."""
-          import hashlib, json, os, re, subprocess
+          import hashlib, json, os, re, struct, subprocess
           from pathlib import Path
           ROOT = Path(__file__).resolve().parents[1]
           # The tree does not link drivers/ShengUfs when component:ShengUfs is
@@ -1210,6 +1210,35 @@ jobs:
               for line in [l for l in output.splitlines() if crash_re.search(l)][:25]:
                   print(f'::error::IOBlockStorageDevice compile: {line}')
               raise SystemExit('IOBlockStorageDevice compile failed')
+          # Relocate NativeUfs writable storage out of the native __DATA
+          # segment. Native __DATA is pinned at the collection __DATA va and
+          # the first retained kext segment (com.apple.kec.Libm,__DATA) sits
+          # at +0x1e8000, so January's native __DATA vmsize must stay <=
+          # 0x1e8000 or prelink refuses the placement (fileset_layout.py:244,
+          # run 49887636486). __UNIXNU_RW is the contract-legal overflow
+          # storage: the kit allocates it (fileset_layout.py:139-148) and
+          # arm_vm_init maps it RWNX (uke-iris-kernel-segments.patch). Only the
+          # 16-byte segment-name field of the listed sections changes:
+          # ordinals, relocations, alignment and contents are untouched.
+          _obj = OUT / 'NativeUfs.o'; _raw = bytearray(_obj.read_bytes())
+          _magic, _cpu, _sub, _kind, _count = struct.unpack_from('<5I', _raw, 0)
+          assert (_magic, _cpu, _kind) == (0xfeedfacf, 0x0100000c, 1), 'NativeUfs.o: expected ARM64 Mach-O object'
+          _at, _moved, _freed = 32, 0, 0
+          for _i in range(_count):
+              _cmd, _len = struct.unpack_from('<2I', _raw, _at)
+              if _cmd == 0x19:  # LC_SEGMENT_64
+                  _ns, = struct.unpack_from('<I', _raw, _at + 64)
+                  for _s in range(_at + 72, _at + 72 + 80 * _ns, 80):
+                      _nm = _raw[_s:_s + 16].rstrip(b'\0')
+                      _sg = _raw[_s + 16:_s + 32].rstrip(b'\0')
+                      if _sg == b'__DATA' and _nm in (b'__data', b'__bss', b'__common'):
+                          _raw[_s + 16:_s + 32] = b'__UNIXNU_RW'.ljust(16, b'\0')
+                          _moved += 1
+                          _freed += struct.unpack_from('<Q', _raw, _s + 40)[0]
+              _at += _len
+          assert _moved >= 1, 'NativeUfs.o: no __DATA sections to relocate'
+          print(f'NativeUfs.o __DATA -> __UNIXNU_RW: {_moved} sections, {_freed:#x} bytes moved out of native __DATA')
+          _obj.write_bytes(_raw)
           archive = OUT / 'libShengUfs.a'; archive.unlink(missing_ok=True)
           ar = Path(tc) / 'CommandLineTools/usr/bin/ar'
           if not ar.exists(): ar = Path(tc) / 'llvm/bin/llvm-ar'
