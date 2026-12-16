@@ -695,6 +695,8 @@ jobs:
           # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
           # and BCM2837.h does not. Map it to the per-object CFLAG below.
           printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/uke-qemu_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
@@ -784,10 +786,13 @@ jobs:
           # NATIVE_ADRENO=y force-loads it at the main link in both trees.
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
-          # MH_FILESET prelink needs the split-segment records. KERNEL_CHAINED_FIXUPS
-          # stays UNSET (XnuPrelink cannot parse chained-fixup imports); the
-          # ld-classic branch of arm64e-threaded-starts.patch is kept and
-          # -Wl,-add_split_seg_info is injected via EXTRA_KC_LINKARGS below.
+          # MH_FILESET prelink needs REAL split-segment records: enable
+          # CONFIG_XNU_KERNEL_CHAINED_FIXUPS (arm64e-threaded-starts.patch
+          # :1121-1135 then links with -add_split_seg_info -kernel). XnuPrelink's
+          # kc_image.fixups() chained-import raise is runner-patched in the
+          # Bootstrap step, and the injector helper no-ops when 0x1e exists.
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
           tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/$DEFCONFIG_NAME
           # ArmCpu gate (wave-2): bootstrap ARMCPU=0 left libArmCpu.a built
           # but not force-loaded (12 _armcpu_* undefined). Append ARMCPU=y;
@@ -1535,6 +1540,7 @@ jobs:
           assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
           assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
           assert cfg.get('XNU_PL011_UART', False) is True, f'QEMU PL011_UART={cfg.get("XNU_PL011_UART", False)}'
+          assert cfg.get('XNU_KERNEL_CHAINED_FIXUPS', False) is True, f'QEMU KERNEL_CHAINED_FIXUPS={cfg.get("XNU_KERNEL_CHAINED_FIXUPS", False)}'
           print(f'QEMU bootstrap timer gate OK: ARMCPU={armcpu} TIMER={timer}')
           PY
           fi
@@ -1546,6 +1552,57 @@ jobs:
           # the tree, then force-generate into it (ROOT=tree via __file__).
           # The full/userland build needs no force (ADRENO=y there).
           ./unixnu tree -D ../UniXNU-uke
+          # XnuPrelink kc_image.fixups(): resolve chained imports via the image
+          # symtab instead of raising (needed with KERNEL_CHAINED_FIXUPS=y).
+          # Missing names bind to 0 (existing stub policy); auth slots keep
+          # their PAC metadata fields.
+          python3 - "$BOOTWORK/tree/kits/XnuPrelink/kc_image.py" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          if not p.is_file():
+              raise SystemExit(f'::error::{p} missing (XnuPrelink kit not linked)')
+          source = p.read_text()
+          old_head = ("        _, starts_offset, _, _, imports, _, _ = struct.unpack_from('<7I', self.data, dataoff)\n"
+                      "        if imports:\n"
+                      "            raise ValueError('Chained fixup imports are not supported')\n")
+          new_head = ("        (_, starts_offset, imports_offset, symbols_offset,\n"
+                      "         imports_count, imports_format, _) = struct.unpack_from('<7I', self.data, dataoff)\n"
+                      "        imports = []\n"
+                      "        if imports_count:\n"
+                      "            if imports_format != 1:  # DYLD_CHAINED_IMPORT\n"
+                      "                raise ValueError(f'Unsupported chained import format {imports_format}')\n"
+                      "            strings = dataoff + symbols_offset\n"
+                      "            for index in range(imports_count):\n"
+                      "                raw, = struct.unpack_from('<I', self.data, dataoff + imports_offset + 4 * index)\n"
+                      "                name_offset = raw >> 9\n"
+                      "                end = self.data.index(b'\\0', strings + name_offset)\n"
+                      "                imports.append((self.data[strings + name_offset:end].decode(), (raw >> 8) & 1))\n"
+                      "        names = {}\n"
+                      "        for address, symbols in self.symbols().items():\n"
+                      "            for name in symbols:\n"
+                      "                names.setdefault(name, address)\n")
+          old_bind = ("                        if (value >> 62) & 1:\n"
+                      "                            raise ValueError('Chained binds are not supported')\n"
+                      "                        offset = value & 0xffffffff if auth else (value & 0x7ffffffffff) | ((value >> 43) & 0xff) << 56\n"
+                      "                        target, step = self.base + offset, (value >> 51) & 0x7ff\n")
+          new_bind = ("                        step = (value >> 51) & 0x7ff\n"
+                      "                        if (value >> 62) & 1:\n"
+                      "                            ordinal = value & 0xffff\n"
+                      "                            if ordinal >= len(imports):\n"
+                      "                                raise ValueError(f'Chained bind ordinal {ordinal} outside the imports table')\n"
+                      "                            name, _weak = imports[ordinal]\n"
+                      "                            target = names.get(name, 0)\n"
+                      "                        else:\n"
+                      "                            offset = value & 0xffffffff if auth else (value & 0x7ffffffffff) | ((value >> 43) & 0xff) << 56\n"
+                      "                            target = self.base + offset\n")
+          assert source.count(old_head) == 1, source.count(old_head)
+          assert source.count(old_bind) == 1, source.count(old_bind)
+          p.write_text(source.replace(old_head, new_head).replace(old_bind, new_bind))
+          print('kc_image chained-import resolution patched')
+          PY
+          python3 -m py_compile "$BOOTWORK/tree/kits/XnuPrelink/kc_image.py" || { echo "::error::kc_image.py does not parse after patch"; exit 1; }
+          grep -qF "imports.append((self.data[strings + name_offset:end].decode()" "$BOOTWORK/tree/kits/XnuPrelink/kc_image.py" || { echo "::error::kc_image import patch missing"; exit 1; }
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
             # QEMU stub archive (QEMU-only source written in Bring-up).
             mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
