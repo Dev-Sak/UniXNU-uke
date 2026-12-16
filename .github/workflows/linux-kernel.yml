@@ -600,6 +600,8 @@ jobs:
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
           rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
+          rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then',
+              'if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ] && [ "$BOOTSTRAP" = 0 ]; then')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -931,6 +933,8 @@ jobs:
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
           rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
+          rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then',
+              'if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ] && [ "$BOOTSTRAP" = 0 ]; then')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -1692,6 +1696,13 @@ jobs:
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
           echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
+          echo "--- fips POST HMAC provider presence ---"
+          KERNEL_UNSTRIPPED="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+          for f in "$KERNEL_UNSTRIPPED" "$BOOTWORK/tree/build/corecrypto-2023/"*.a; do
+            if [ -f "$f" ]; then
+              printf '%s: __fips_hmacs occurrences=%s\n' "$(basename "$f")" "$(grep -a -o "__fips_hmacs" "$f" 2>/dev/null | wc -l)"
+            fi
+          done
           echo "--- bootstrap stub mode / UkeSleep in legacy archive ---"
           grep -h "BOOTSTRAP_STUB_MODE" "$BOOTWORK/logs/archive-16-build-native-legacy-display-27.log" 2>/dev/null | head -2 || echo "archive-16 log absent or no marker line"
           printf 'UkeSleep symbols in legacy archive: '
@@ -1915,6 +1926,13 @@ jobs:
           grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
           wc -l /tmp/undefined-userland.txt || true
           cat /tmp/undefined-userland.txt || true
+          echo "--- fips POST HMAC provider presence ---"
+          KERNEL_UNSTRIPPED="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+          for f in "$KERNEL_UNSTRIPPED" "$BOOTWORK/tree/build/corecrypto-2023/"*.a; do
+            if [ -f "$f" ]; then
+              printf '%s: __fips_hmacs occurrences=%s\n' "$(basename "$f")" "$(grep -a -o "__fips_hmacs" "$f" 2>/dev/null | wc -l)"
+            fi
+          done
           echo "--- bootstrap stub mode / UkeSleep in legacy archive ---"
           grep -h "BOOTSTRAP_STUB_MODE" "$BOOTWORK/logs/archive-16-build-native-legacy-display-27.log" 2>/dev/null | head -2 || echo "archive-16 log absent or no marker line"
           printf 'UkeSleep symbols in legacy archive: '
