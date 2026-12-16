@@ -560,7 +560,8 @@ void worker(void *,wait_result_t) {
     bt.core=qbt_create(&ops);if(!bt.core){native_bluetooth_stats[0]=3;return;}
     struct qbt_transport_ops transport={nullptr,wake,requestPower};
     int e=qbt_transport_init(&transport);if(e){native_bluetooth_stats[0]=3;return;}
-    while(native_gpu_addon_stage<1)waitUntil(nullptr,nowNs(nullptr)+10000000ULL);
+    /* Bounded: pre-phase2 the GPU addon mount may never run; waitUntil slices use assert_wait_deadline. */
+    {uint64_t end=nowNs(nullptr)+30000000000ULL;while(native_gpu_addon_stage<1 && nowNs(nullptr)<end)waitUntil(nullptr,nowNs(nullptr)+10000000ULL);}
     /* Wi-Fi settles WLAN_EN and the shared supplies first; its failure stage is negative. */
     unsigned wifi=3;PE_parse_boot_argn("uke-wifi",&wifi,sizeof(wifi));
     if(wifi && wifi<=3) {
@@ -571,7 +572,15 @@ void worker(void *,wait_result_t) {
             waitUntil(nullptr,nowNs(nullptr)+10000000ULL);
         }
     }
-    e=powerOn();if(e)(void)powerOff();powerResult(true,e);
+    e=powerOn();
+    if(e==EAGAIN && native_gpu_addon_stage<1) {
+        /* The addon mount supplies the shared rails; if a stage flip happens, retry once instead of
+         * waiting for a transport request that cannot come before phase 2. Bounded. */
+        int seen=native_gpu_addon_stage;uint64_t end=nowNs(nullptr)+30000000000ULL;
+        while(native_gpu_addon_stage==seen && native_gpu_addon_stage<1 && nowNs(nullptr)<end)waitUntil(nullptr,nowNs(nullptr)+10000000ULL);
+        if(native_gpu_addon_stage>seen)e=powerOn();
+    }
+    if(e)(void)powerOff();powerResult(true,e);
     uint64_t health=nowNs(nullptr)+1000000000ULL,closeAt=0;
     for(;;) {
         uint32_t command=__atomic_exchange_n(&bt.power_request,0u,__ATOMIC_ACQ_REL);

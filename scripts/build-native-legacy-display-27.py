@@ -572,7 +572,7 @@ bluetooth_sources += [KITS / name for name in (
     'BluetoothProbe.cpp', 'BluetoothFirmware.c', 'BluetoothFirmware.h',
     'WcnPower.h', 'UkeBluetoothClock.c', 'UkeBluetoothClock.h')]
 for bt_source in bluetooth_sources:
-    if bt_source.name == 'BluetoothFirmware.c':
+    if bt_source.name == 'BluetoothFirmware.c' and (ROOT / 'build/sheng-source-storage/libShengSourceStorage.a').is_file():
         continue  # The source-storage archive owns VFS firmware readers.
     obj = board_dir / (bt_source.stem + '.o')
     if bt_source.suffix == '.c':
