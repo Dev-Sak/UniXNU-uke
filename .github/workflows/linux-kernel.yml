@@ -351,7 +351,15 @@ jobs:
                   at += size
               return False
 
-          if has_split_info(image.read_bytes()):
+          import hashlib
+
+          def describe(data):
+              return (f'{image}: sha256 {hashlib.sha256(data).hexdigest()[:16]}.. '
+                      f'ncmds {struct.unpack_from("<I", data, 16)[0]}')
+
+          data = image.read_bytes()
+          print(describe(data))
+          if has_split_info(data):
               print(f'{image}: LC_SEGMENT_SPLIT_INFO already present')
               sys.exit(0)
           tool = Path(__file__).with_name('inject-split-seg.py')
@@ -362,8 +370,10 @@ jobs:
               print(result.stderr, file=sys.stderr)
           if result.returncode:
               raise SystemExit(f'inject-split-seg failed rc {result.returncode}')
-          if not has_split_info(image.read_bytes()):
+          data = image.read_bytes()
+          if not has_split_info(data):
               raise SystemExit('::error::LC_SEGMENT_SPLIT_INFO still absent after injection')
+          print(describe(data))
           print(f'{image}: LC_SEGMENT_SPLIT_INFO injected')
           EOF
           test -f UniXNU-uke/scripts/split-seg-if-missing.py
@@ -655,7 +665,7 @@ jobs:
           rep('EXTRA_MAKE_ARGS=()',
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
-              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n')
+              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf\n')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -993,7 +1003,7 @@ jobs:
           rep('EXTRA_MAKE_ARGS=()',
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
-              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n')
+              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf\n')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
