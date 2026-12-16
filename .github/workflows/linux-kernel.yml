@@ -2117,6 +2117,14 @@ jobs:
                   name = data[at+8:at+24].rstrip(b'\0').decode(errors='replace')
                   vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', data, at+24)
                   print(f'SEG {name:20s} vmaddr={vmaddr:#x} vmsize={vmsize:#x} filesize={filesize:#x}')
+                  if name in ('__DATA', '__UNIXNU_RW'):
+                      nsects, = struct.unpack_from('<I', data, at+64)
+                      for _s in range(nsects):
+                          sec = at + 72 + _s * 80
+                          secname = data[sec:sec+16].rstrip(b'\0').decode(errors='replace')
+                          secseg = data[sec+16:sec+32].rstrip(b'\0').decode(errors='replace')
+                          secsize, = struct.unpack_from('<Q', data, sec+40)
+                          print(f'  SEC {secseg},{secname:18s} size={secsize:#x}')
               at += cmdsize
           print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
@@ -2405,6 +2413,14 @@ jobs:
                   name = data[at+8:at+24].rstrip(b'\0').decode(errors='replace')
                   vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', data, at+24)
                   print(f'SEG {name:20s} vmaddr={vmaddr:#x} vmsize={vmsize:#x} filesize={filesize:#x}')
+                  if name in ('__DATA', '__UNIXNU_RW'):
+                      nsects, = struct.unpack_from('<I', data, at+64)
+                      for _s in range(nsects):
+                          sec = at + 72 + _s * 80
+                          secname = data[sec:sec+16].rstrip(b'\0').decode(errors='replace')
+                          secseg = data[sec+16:sec+32].rstrip(b'\0').decode(errors='replace')
+                          secsize, = struct.unpack_from('<Q', data, sec+40)
+                          print(f'  SEC {secseg},{secname:18s} size={secsize:#x}')
               at += cmdsize
           print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
