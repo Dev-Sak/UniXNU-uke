@@ -772,6 +772,15 @@ jobs:
           perl -pi -e 's/1294992888e8c7c7fcd8a6d0a672cc666eff3c95e666ce5840db7e03edcc500d/27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee/g' UniXNU-uke/board.toml UniXNU-uke/scripts/data/uke-gpu-inputs.json UniXNU-uke/scripts/prepare-uke-gmu.py UniXNU-uke/proprietary-files.txt
           grep -q '27c4017380dab833e57e5720505daa35049c2b68acce7380c5b75083bb7d84ee' UniXNU-uke/board.toml
           echo "ZAP pin reconciled to tablet set in runner copies"
+          # Comment the sleep-readiness patch out of the applied series: its
+          # uke_platform_sleep_ready address test is the auth-ptr reference the
+          # linker cannot bind, and it has ZERO context dependencies in later
+          # series patches (computed over the series). The patch file stays on
+          # disk; the restored upstream block uses arm64_platform_sleep_hook,
+          # which sheng-platform-sleep.patch (applied earlier) defines.
+          perl -pi -e 's/^uke-sleep-readiness\.patch$/# uke-sleep-readiness.patch (removed: unlinkable auth-ptr ref)/' UniXNU-uke/patches/xnu-12377/series
+          test "$(grep -c '^uke-sleep-readiness\.patch' UniXNU-uke/patches/xnu-12377/series || true)" = "0"
+          test "$(grep -c '^# uke-sleep-readiness\.patch' UniXNU-uke/patches/xnu-12377/series || true)" = "1"
           # Prelink fileset reference: emit_prelink.py:335 reads the path
           # unconditionally (--allow-missing only tolerates missing matched
           # symbols in the report, fileset_emit.py:765-774). Restore the
