@@ -180,17 +180,35 @@ extern char boot_log_autoreset_text[200] __attribute__((weak_import));
 
 static void uke_autoreset_arm(void) {
  uint32_t seconds = 0;
- if (!PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) || !seconds) return;
- if (!boot_reset_probe || !boot_reset_mark_bootloader || !&boot_log_autoreset_text) return;
- if (boot_reset_probe(boot_log_autoreset_text, sizeof boot_log_autoreset_text)) return;
- if (boot_reset_mark_bootloader(boot_log_autoreset_text, sizeof boot_log_autoreset_text)) return;
- uke_gunyah_wdt_start(seconds);
+ // Explicit autoreset boot argument: unchanged kill-switch path (never added by the build).
+ if (PE_parse_boot_argn("autoreset", &seconds, sizeof seconds) && seconds &&
+     boot_reset_probe && boot_reset_mark_bootloader && &boot_log_autoreset_text &&
+     !boot_reset_probe(boot_log_autoreset_text, sizeof boot_log_autoreset_text) &&
+     !boot_reset_mark_bootloader(boot_log_autoreset_text, sizeof boot_log_autoreset_text)) {
+  uke_gunyah_wdt_start(seconds);
+  return;
+ }
+ // Pre-Data petting: unconditional, no boot argument and no BootReset/weak-symbol gate.
+ // 240 s covers the startRoot media wait (~30 s) plus APFS root/Data mount worst case;
+ // after the deadline the pet thread stops, so a real hang still bites (300 s) instead
+ // of freezing forever. The late sheng_boot_watchdog_policy entry disarms it.
+ {
+  uint64_t ticks;
+  nanoseconds_to_absolutetime(240ULL*1000000000ULL, &ticks);
+  uke_gunyah_wdt_deadline = mach_absolute_time() + ticks;
+  uke_gunyah_wdt_start(0);
+  printf("sheng bring-up Gunyah watchdog EARLY arm deadline=240s\n");
+ }
 }
 STARTUP(EARLY_BOOT, STARTUP_RANK_FIRST, uke_autoreset_arm);
 
 int sheng_boot_watchdog_policy(void *process, uint64_t scratch) {
  proc_t p=process;
  int enabled=0,error=0,fd=-1;int32_t result=0;
+ // Late policy entry always disarms the pre-Data deadline (first-call-wins in
+ // uke_gunyah_wdt_start must not keep the EARLY deadline): 0 = pet forever.
+ __atomic_store_n(&uke_gunyah_wdt_deadline, 0, __ATOMIC_RELEASE);
+ printf("sheng bring-up Gunyah watchdog DISARM deadline cleared\n");
  uke_gunyah_wdt_start(0);
  PE_parse_boot_argn("sheng-disable-watchdogd",&enabled,sizeof(enabled));
  if(!PE_parse_boot_argn("sheng-disable-jobs",jobs,sizeof(jobs)))jobs[0]=0;jobs[sizeof(jobs)-1]=0;
