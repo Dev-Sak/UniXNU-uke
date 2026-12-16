@@ -703,7 +703,7 @@ jobs:
           # needs to LINK; give it just the explicitly configured extra LD
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
-              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel ${XNU_EXTRA_LD_ARCHIVES:-}")\nfi')
           # Native __DATA is pinned at the collection __DATA va and the first
           # retained kext segment sits at +0x1e8000: move every extra-archive
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
@@ -1115,7 +1115,7 @@ jobs:
           # needs to LINK; give it just the explicitly configured extra LD
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
-              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel ${XNU_EXTRA_LD_ARCHIVES:-}")\nfi')
           # Native __DATA is pinned at the collection __DATA va and the first
           # retained kext segment sits at +0x1e8000: move every extra-archive
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
