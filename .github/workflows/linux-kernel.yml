@@ -1116,8 +1116,7 @@ jobs:
           source = p.read_text()
           root = "ROOT = Path(__file__).resolve().parents[1]\n"
           assert source.count(root) == 1, source.count(root)
-          source = source.replace(root, root + "BOOTSTRAP_STUB_MODE = (ROOT / 'build/.bootstrap-stub-mode').is_file()\n")
-          source = source.replace(root, root + "print('BOOTSTRAP_STUB_MODE' if BOOTSTRAP_STUB_MODE else 'normal')\n")
+          source = source.replace(root, root + "BOOTSTRAP_STUB_MODE = (ROOT / 'build/.bootstrap-stub-mode').is_file()\nprint('BOOTSTRAP_STUB_MODE' if BOOTSTRAP_STUB_MODE else 'normal')\n")
           old_stage = ("stage_source = KITS / 'UkeBootStages.cpp'\n"
                        "stage_object = OUT / 'UkeBootStages.o'\n"
                        "compile_cpp(stage_source, stage_object, ('-I', str(ROOT / 'scripts')))\n"
@@ -1139,6 +1138,16 @@ jobs:
           PY
           python3 -m py_compile UniXNU-uke/scripts/build-native-legacy-display-27.py || { echo "::error::display builder does not parse after stub-mode patch"; exit 1; }
           grep -q "BOOTSTRAP_STUB_MODE and name == 'UkeSleep.cpp'" UniXNU-uke/scripts/build-native-legacy-display-27.py
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('UniXNU-uke/scripts/build-native-legacy-display-27.py').read_text()
+          definition = text.find("BOOTSTRAP_STUB_MODE = (ROOT")
+          assert definition != -1, 'BOOTSTRAP_STUB_MODE not defined'
+          assert text.count("BOOTSTRAP_STUB_MODE = (ROOT") == 1, 'BOOTSTRAP_STUB_MODE defined more than once'
+          first_use = text.find('BOOTSTRAP_STUB_MODE', definition + 1)
+          assert first_use != -1 and definition < first_use, (definition, first_use)
+          print('BOOTSTRAP_STUB_MODE defined once, before first use')
+          PY
           # HID silent fallback (chair): when the board selects ShengHidInput the
           # stub-only branch must fail loudly instead of linking weak stubs.
           n4=$(grep -c "compile_c(ROOT / 'kits/uke/HidInputStubs.c'" UniXNU-uke/scripts/build-native-legacy-display-27.py || true)
