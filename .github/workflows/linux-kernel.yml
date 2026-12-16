@@ -727,6 +727,7 @@ jobs:
           # AppleARMBacklight.cpp:934, BootWatchdogPolicy.c:191.
           cat > UniXNU-uke/scripts/qemu-stubs.c <<'EOF'
           #include <stdbool.h>
+          #include <stddef.h>
           #include <stdint.h>
           /* dev_t is int32_t in XNU; declare it locally: the pass1 stub compile
            * is freestanding with no SDK include path (no <sys/types.h>). */
