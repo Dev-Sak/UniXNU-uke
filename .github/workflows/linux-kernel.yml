@@ -323,6 +323,51 @@ jobs:
             echo "fileset reference staged at $rel for $boardname/$osseg (bootstrap + $stem) from run $run_id"
             return 0
           }
+          # Split-seg injection (chair-verified tool): this ld64 does not emit
+          # LC_SEGMENT_SPLIT_INFO for the MH_EXECUTE kernel link (the flag was
+          # proven present in .linkarguments), yet XnuPrelink requires it.
+          # The injector adds a zero-record v2 blob; the helper runs it ONLY
+          # when cmd 0x1e is absent and re-checks afterwards. Pass1 needs no
+          # injection (seal is BOOTSTRAP=0-guarded and prelink never consumes it).
+          cp UniXNU-uke/tools/inject-split-seg.py UniXNU-uke/scripts/inject-split-seg.py
+          test -f UniXNU-uke/scripts/inject-split-seg.py
+          cat > UniXNU-uke/scripts/split-seg-if-missing.py <<'EOF'
+          #!/usr/bin/env python3
+          """Inject LC_SEGMENT_SPLIT_INFO only when absent, then require it."""
+          import struct
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          image = Path(sys.argv[1])
+
+          def has_split_info(data):
+              ncmds = struct.unpack_from('<I', data, 16)[0]
+              at = 32
+              for _ in range(ncmds):
+                  cmd, size = struct.unpack_from('<II', data, at)
+                  if cmd == 0x1e:
+                      return True
+                  at += size
+              return False
+
+          if has_split_info(image.read_bytes()):
+              print(f'{image}: LC_SEGMENT_SPLIT_INFO already present')
+              sys.exit(0)
+          tool = Path(__file__).with_name('inject-split-seg.py')
+          result = subprocess.run([sys.executable, str(tool), str(image)], capture_output=True, text=True)
+          if result.stdout:
+              print(result.stdout)
+          if result.stderr:
+              print(result.stderr, file=sys.stderr)
+          if result.returncode:
+              raise SystemExit(f'inject-split-seg failed rc {result.returncode}')
+          if not has_split_info(image.read_bytes()):
+              raise SystemExit('::error::LC_SEGMENT_SPLIT_INFO still absent after injection')
+          print(f'{image}: LC_SEGMENT_SPLIT_INFO injected')
+          EOF
+          test -f UniXNU-uke/scripts/split-seg-if-missing.py
+          python3 -m py_compile UniXNU-uke/scripts/split-seg-if-missing.py
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
           python3 - <<'PY'
           import re, tomllib
@@ -609,6 +654,8 @@ jobs:
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           rep('EXTRA_MAKE_ARGS=()',
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
+          rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
+              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -945,6 +992,8 @@ jobs:
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           rep('EXTRA_MAKE_ARGS=()',
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
+          rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
+              '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
