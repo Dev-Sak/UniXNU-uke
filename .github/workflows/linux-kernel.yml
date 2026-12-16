@@ -1383,7 +1383,7 @@ jobs:
             # QEMU stub archive (QEMU-only source written in Bring-up).
             mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
             cp "$BOOTWORK/tree/scripts/qemu-stubs.c" "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.c"
-            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -c "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.c" -o "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
+            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.c" -o "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
             QAR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$QAR" ] || QAR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$QAR" ] || QAR=ar
             "$QAR" rcs "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a" "$BOOTWORK/tree/build/qemu-stubs/qemu-stubs.o"
             ls -l "$BOOTWORK/tree/build/qemu-stubs/libQemuStubs.a"
@@ -1478,7 +1478,7 @@ jobs:
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
           volatile uint64_t native_data_io_reads, native_data_io_writes, native_data_flushes, native_data_persist_errors;
           EOF
-          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -c "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" -o "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.c" -o "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
           BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
           "$BSTUB_AR" rcs "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a" "$BOOTWORK/tree/build/bringup-stubs/bringup-stubs.o"
           ls -l "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"
@@ -1650,7 +1650,7 @@ jobs:
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
             mkdir -p "$workspace/build/qemu-stubs"
             cp "$workspace/scripts/qemu-stubs.c" "$workspace/build/qemu-stubs/qemu-stubs.c"
-            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -c "$workspace/build/qemu-stubs/qemu-stubs.c" -o "$workspace/build/qemu-stubs/qemu-stubs.o"
+            "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/qemu-stubs/qemu-stubs.c" -o "$workspace/build/qemu-stubs/qemu-stubs.o"
             QAR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$QAR" ] || QAR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$QAR" ] || QAR=ar
             "$QAR" rcs "$workspace/build/qemu-stubs/libQemuStubs.a" "$workspace/build/qemu-stubs/qemu-stubs.o"
             ls -l "$workspace/build/qemu-stubs/libQemuStubs.a"
@@ -1699,7 +1699,7 @@ jobs:
           volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
           volatile uint64_t native_data_io_reads, native_data_io_writes, native_data_flushes, native_data_persist_errors;
           EOF
-          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers -D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1 -D__ARM_ARCH_8_4__=1 -D__ARM_ARCH_8_5__=1 -c "$workspace/build/bringup-stubs/bringup-stubs.c" -o "$workspace/build/bringup-stubs/bringup-stubs.o"
+          "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/bringup-stubs/bringup-stubs.c" -o "$workspace/build/bringup-stubs/bringup-stubs.o"
           BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
           "$BSTUB_AR" rcs "$workspace/build/bringup-stubs/libBringupStubs.a" "$workspace/build/bringup-stubs/bringup-stubs.o"
           ls -l "$workspace/build/bringup-stubs/libBringupStubs.a"
