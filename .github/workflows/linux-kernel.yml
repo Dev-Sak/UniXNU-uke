@@ -587,6 +587,15 @@ jobs:
           __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
           __attribute__((weak)) void native_source_storage_start(void) {}
           __attribute__((weak)) void native_legacy_method_trace(void *client, uint32_t selector, const void *args, uint32_t result, unsigned phase) { (void)client; (void)selector; (void)args; (void)result; (void)phase; }
+          __attribute__((weak)) void boot_flight_cpu_status(uint64_t out[32]) { if (out) out[0] = 0; }
+          __attribute__((weak)) int boot_flight_worker_stack(void *thread, uint64_t *tid, unsigned *state, uint64_t *event, uint64_t frames[12]) { (void)thread; (void)frames; if (tid) *tid = 0; if (state) *state = 0; if (event) *event = 0; return 0; }
+          __attribute__((weak)) volatile uint32_t boot_log_rounds = 0;
+          __attribute__((weak)) int corecrypto_kext_start(void *info, void *arg) { (void)info; (void)arg; return 0; }
+          __attribute__((weak)) volatile uint32_t native_adreno_preflight_ready = 0;
+          __attribute__((weak)) void *native_adreno_prepare_external(void *client, uint32_t selector, const void *args) { (void)client; (void)selector; (void)args; return 0; }
+          __attribute__((weak)) void native_adreno_finish_external(void *prepared) { (void)prepared; }
+          __attribute__((weak)) void native_legacy_display_probe(void) {}
+          __attribute__((weak)) void native_legacy_display_late_probe(void) {}
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
@@ -909,6 +918,15 @@ jobs:
           __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
           __attribute__((weak)) void native_source_storage_start(void) {}
           __attribute__((weak)) void native_legacy_method_trace(void *client, uint32_t selector, const void *args, uint32_t result, unsigned phase) { (void)client; (void)selector; (void)args; (void)result; (void)phase; }
+          __attribute__((weak)) void boot_flight_cpu_status(uint64_t out[32]) { if (out) out[0] = 0; }
+          __attribute__((weak)) int boot_flight_worker_stack(void *thread, uint64_t *tid, unsigned *state, uint64_t *event, uint64_t frames[12]) { (void)thread; (void)frames; if (tid) *tid = 0; if (state) *state = 0; if (event) *event = 0; return 0; }
+          __attribute__((weak)) volatile uint32_t boot_log_rounds = 0;
+          __attribute__((weak)) int corecrypto_kext_start(void *info, void *arg) { (void)info; (void)arg; return 0; }
+          __attribute__((weak)) volatile uint32_t native_adreno_preflight_ready = 0;
+          __attribute__((weak)) void *native_adreno_prepare_external(void *client, uint32_t selector, const void *args) { (void)client; (void)selector; (void)args; return 0; }
+          __attribute__((weak)) void native_adreno_finish_external(void *prepared) { (void)prepared; }
+          __attribute__((weak)) void native_legacy_display_probe(void) {}
+          __attribute__((weak)) void native_legacy_display_late_probe(void) {}
           UKE_EOF
           grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
           """
@@ -1594,6 +1612,24 @@ jobs:
           grep -E '^\s*"_[^"]+", referenced from:' "$BOOTWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-bootstrap.txt || true
           wc -l /tmp/undefined-bootstrap.txt || true
           cat /tmp/undefined-bootstrap.txt || true
+          STUBOBJ="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/uke_link_stubs.o"
+          if [ -f "$STUBOBJ" ]; then
+          python3 - "$STUBOBJ" /tmp/undefined-bootstrap.txt "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" <<'PY'
+          import re, subprocess, sys
+          from pathlib import Path
+          obj, undef_file, nm = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+          defined = set()
+          for line in subprocess.run([nm, '-g', obj], capture_output=True, text=True).stdout.splitlines():
+              parts = line.split()
+              if len(parts) == 3 and parts[1] in ('T', 'D', 'B', 'S', 'W', 'V'):
+                  defined.add(parts[2])
+          refs = set(re.findall(r'"(_[^"]+)", referenced from:', undef_file.read_text() if undef_file.is_file() else ''))
+          both = sorted(defined & refs)
+          print('stub-defined ∩ undefined:', both if both else 'EMPTY (good)')
+          PY
+          else
+            echo "uke_link_stubs.o absent: cannot intersect"
+          fi
           echo "--- provider sweep over build archives ---"
           for sym in _source_corecrypto14_original _source_corecrypto14_start_once _uke_bt_firmware_read _uke_bt_firmware_release _uke_gunyah_wdt_sleep_tick _uke_ufs_dpu_map_external _native_ufs_rpmb_scsi _native_source_storage_start _native_ufs_msi_iova _native_ufs_part_find _native_ufs_part_read _native_ufs_progress_text _native_ufs_query_desc _native_ufs_root_failure _armcpu_core_sgi _armcpu_ipi_interrupts _armcpu_ipi_selftest _armcpu_ipi_sent _armcpu_sgi_selfprobe _armcpu_sleep_register _armcpu_sleep_register_poll _armcpu_sleep_stats _armcpu_spi_attach _armcpu_spi_count _armcpu_spi_mask _armcpu_spi_share _armcpu_spi_unhandled _boot_diag_scan _boot_diag_shot_tick _boot_diag_stream _boot_log_rounds _native_data_flushes _native_data_io_reads _native_data_io_writes _native_data_persist_errors _native_gpu_addon2_stage _native_gpu_addon2_status _native_gpu_addon_error _native_gpu_addon_failed _native_gpu_addon_files _native_gpu_addon_same _native_gpu_addon_stage _native_gpu_addon_status _native_gpu_addon_written _native_ufs_dpu_check _native_ufs_dpu_live _native_ufs_dpu_smmu _native_ufs_dpu_state _native_ufs_export_blocks _native_ufs_export_write _native_ufs_extra_bytes _native_ufs_extra_fault _native_ufs_extra_iova _native_ufs_extra_uncached _native_ufs_extra_va _native_ufs_log_sync _native_ufs_log_write; do
             echo "== $sym"
