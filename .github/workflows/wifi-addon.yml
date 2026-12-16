@@ -1,0 +1,190 @@
+name: wifi-addon-linux
+
+# Builds the Linux-producible Wi-Fi userspace addon inputs on a free
+# ubuntu-latest runner:
+#
+#   device-accepted supplicant artifact
+#     -> staged service (build-wifi-userspace.py)
+#     -> merged + signed launchd cache (build-wifi-launchd-cache-linux.py)
+#     -> owner trust module (build-wifi-trust.py)
+#     -> NGPUADD2 Data addon (core scripts/addon-add-dir.py)
+#
+# The supplicant is the exact macOS-built, device-accepted binary from run
+# 42408080694; it is reused, never rebuilt or re-signed here (see
+# scripts/fetch-wifi-supplicant.sh for the pin/stale and re-sign caveats).
+#
+# The OS launchd cache, its detached signature and the base trustcache are
+# proprietary device inputs. Supply them as an artifact through `os_inputs`;
+# when it is empty the job synthesizes iPadOS-shaped inputs so the whole chain
+# still runs, and every output is then marked synthetic (NOT device-ready).
+#
+# This workflow lives in the fork because Dev-Sak/UniXNU-uke owns the Linux CI;
+# the upstream device repository is Allenwdk/UniXNU-uke. Dispatch-only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      supplicant_run:
+        description: 'Run id owning the uke-wifi-supplicant artifact'
+        required: true
+        default: '42408080694'
+      supplicant_repo:
+        description: 'Repository owning the supplicant artifact'
+        required: true
+        default: 'Allenwdk/UniXNU-uke'
+      os_inputs:
+        description: 'owner/repo/run-id/artifact with launchd.plist, launchd.plist.sig, base.trustcache (empty = synthetic smoke inputs)'
+        required: false
+        default: ''
+      base_addon:
+        description: 'owner/repo/run-id/artifact with base-addon.bin (NGPUADD2); empty = empty addon'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  wifi-addon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the device repository (this fork)
+        uses: actions/checkout@v4
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: Allenwdk/UniXNU
+          ref: main
+          path: UniXNU
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch and verify the device-accepted supplicant
+        env:
+          # Cross-repository artifact download. The source repository is
+          # public; fall back to the fork token when the PAT is unavailable.
+          GH_TOKEN: ${{ secrets.GH_PAT_PRIVATE || github.token }}
+          WIFI_SUPPLICANT_RUN: ${{ inputs.supplicant_run }}
+          WIFI_SUPPLICANT_REPO: ${{ inputs.supplicant_repo }}
+        run: bash scripts/fetch-wifi-supplicant.sh artifact
+
+      - name: Stage the supplicant service
+        # The embedded signature is verified in pure python by
+        # build-wifi-userspace.py; the codesign shim only satisfies its
+        # convenience call (there is no Apple codesign on Linux).
+        run: |
+          set -euo pipefail
+          mkdir -p shim
+          printf '#!/bin/sh\nexit 0\n' > shim/codesign
+          chmod +x shim/codesign
+          PATH="$PWD/shim:$PATH" python3 scripts/build-wifi-userspace.py \
+            out/wifi-userspace ios27 \
+            --binary artifact/unixnu-wpa_supplicant \
+            --expect-cdhash 2941c69fcc5c43148546935e5cebc0f03ce9cf4b
+
+      - name: Prepare OS inputs and base addon
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT_PRIVATE || github.token }}
+          OS_INPUTS: ${{ inputs.os_inputs }}
+          BASE_ADDON: ${{ inputs.base_addon }}
+        run: |
+          set -euo pipefail
+          if [ -n "$OS_INPUTS" ]; then
+            artifact=${OS_INPUTS##*/}; rest=${OS_INPUTS%/*}
+            run=${rest##*/}; repo=${rest%/*}
+            gh run download "$run" -R "$repo" -n "$artifact" -D os-inputs
+          else
+            python3 scripts/check-wifi-launchd-cache-linux.py --write-fixtures os-inputs
+            echo 'SYNTHETIC=1' >> "$GITHUB_ENV"
+            echo '::warning::os_inputs not supplied: synthetic launchd cache, signature and trustcache; outputs are NOT device-ready'
+          fi
+          for name in launchd.plist launchd.plist.sig base.trustcache; do
+            test -f "os-inputs/$name" || { echo "missing os-inputs/$name" >&2; exit 1; }
+          done
+          if [ -n "$BASE_ADDON" ]; then
+            artifact=${BASE_ADDON##*/}; rest=${BASE_ADDON%/*}
+            run=${rest##*/}; repo=${rest%/*}
+            gh run download "$run" -R "$repo" -n "$artifact" -D base-addon
+            test -f base-addon/base-addon.bin
+            cp base-addon/base-addon.bin base-addon.bin
+          else
+            python3 -c "import struct; open('base-addon.bin','wb').write(b'NGPUADD2' + struct.pack('<IIQ', 0, 0, 24))"
+          fi
+
+      - name: Build the launchd cache
+        run: |
+          set -euo pipefail
+          python3 scripts/build-wifi-launchd-cache-linux.py \
+            --core UniXNU --device . \
+            --source os-inputs/launchd.plist \
+            --signature os-inputs/launchd.plist.sig \
+            --daemons out/wifi-userspace/daemons \
+            --output out/wifi-cache
+
+      - name: Build the owner trust module
+        run: |
+          set -euo pipefail
+          mkdir -p out/trust
+          python3 scripts/build-wifi-trust.py \
+            --base os-inputs/base.trustcache \
+            --userspace out/wifi-userspace \
+            --cache out/wifi-cache \
+            --output out/trust/owner-trust.bin
+
+      - name: Pack the Wi-Fi Data addon
+        run: |
+          set -euo pipefail
+          mkdir -p out/wifi-xpc
+          cp out/wifi-cache/launchd.plist out/wifi-cache/launchd.plist.sig out/wifi-xpc/
+          python3 UniXNU/scripts/addon-add-dir.py \
+            base-addon.bin out/wifi-addon.bin \
+            wifi-bin out/wifi-userspace/bin \
+            etc/wifi out/wifi-userspace/etc/wifi \
+            daemons out/wifi-userspace/daemons \
+            xpc out/wifi-xpc
+
+      - name: Write the summary report
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          out = Path('out')
+          addon = (out / 'wifi-addon.bin').read_bytes()
+          report = {
+              'synthetic_os_inputs': os.environ.get('SYNTHETIC') == '1',
+              'supplicant': json.loads(Path('artifact/supplicant-report.json').read_text()),
+              'userspace': json.loads((out / 'wifi-userspace/report.json').read_text()),
+              'cache': json.loads((out / 'wifi-cache/cache-report.json').read_text()),
+              'trust': json.loads((out / 'trust/owner-trust.json').read_text()),
+              'addon': {'sha256': hashlib.sha256(addon).hexdigest(), 'bytes': len(addon)},
+              'hardware_accepted': False,
+              'device_only': [
+                  'AMFI acceptance of the owner ad-hoc launchd cache signature',
+                  'launchd parsing and acceptance of the merged launchd cache',
+                  'AMFI trust decisions for the supplicant and cache CDHashes',
+              ],
+          }
+          (out / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
+          PY
+
+      - name: Upload the addon inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SYNTHETIC == '1' && 'wifi-addon-synthetic' || 'wifi-addon' }}
+          path: |
+            out/wifi-addon.bin
+            out/trust/owner-trust.bin
+            out/trust/owner-trust.json
+            out/wifi-cache/cache-report.json
+            out/report.json
+          if-no-files-found: error
+          retention-days: 30
