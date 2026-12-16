@@ -2801,12 +2801,13 @@ static NativeUfs *gPendingProvider;
 
 static bool mediaWithUuidExists (const char *uuid, NativeUfsBlock *window)
 {
+  const bool anyUuid = !uuid || !uuid[0];
   OSDictionary *matching = IOService::serviceMatching ("IOMedia");
-  OSDictionary *properties = OSDictionary::withCapacity (1);
-  OSString *wanted = OSString::withCString (uuid);
+  OSDictionary *properties = anyUuid ? nullptr : OSDictionary::withCapacity (1);
+  OSString *wanted = anyUuid ? nullptr : OSString::withCString (uuid);
   bool found = false;
-  if (matching && properties && wanted && properties->setObject ("UUID", wanted) &&
-      matching->setObject ("IOPropertyMatch", properties)) {
+  if (matching && (anyUuid || (properties && wanted && properties->setObject ("UUID", wanted) &&
+      matching->setObject ("IOPropertyMatch", properties)))) {
     OSIterator *iterator = IOService::getMatchingServices (matching);
     if (iterator) {
       for (unsigned matches = 0; matches < 64 && !found; ++matches) {
@@ -2991,6 +2992,9 @@ static void mediaReportThread (void *, wait_result_t)
   panic ("%s", gMediaReport);
 }
 
+#if !(defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK)
+// Unverified bring-up definitions. In verified builds SourceRootBinding.cpp
+// (sole definition in the verified archive) provides both symbols.
 extern "C" int native_verified_block_root_authorized (dev_t device)
 {
   (void) device;
@@ -3053,6 +3057,7 @@ extern "C" int native_verified_block_volume_device (const char *uuid, dev_t *dev
   }
   return 0;
 }
+#endif // !(defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK)
 
 
 bool NativeUfs::start (IOService *provider)
@@ -3258,6 +3263,10 @@ bool NativeUfs::startRoot (IOService *provider)
       if (!gAllowUnverifiedRoot) {
         return false; // Root publication requires owner verification in every build.
       }
+      // Unverified bring-up accepts SHNGROOT v1 (windows only) manifests
+      // exclusively: v2 objects are read by the kernel itself and must never
+      // enter through the unverified path.
+      if (layout->manifestVersion != 1) return false;
       // Bring-up only: ufsBuildRootPlan already required distinct OS/SystemOS
       // labels. Leave the UUIDs empty so the publisher waits for any media
       // descendant of each window instead of a signed volume identity.

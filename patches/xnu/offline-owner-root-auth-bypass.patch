@@ -5,7 +5,7 @@
  		/* Non MacOS */
  		require_rootauth = TRUE;
 +		int allow_unverified = 0;
-+		if (PE_parse_boot_argn("native-ufs-allow-unverified", &allow_unverified, sizeof(allow_unverified)) && allow_unverified) {
++		if (PE_parse_boot_argn("native-ufs-allow-unverified", &allow_unverified, sizeof(allow_unverified)) && allow_unverified == 1) {
 +			require_rootauth = FALSE;
 +		}
  #endif // XNU_TARGET_OS_OSX && defined(__arm64__)

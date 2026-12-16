@@ -19,6 +19,7 @@ struct RootLayout {
   uint32_t objects;                       // version 2: data the kernel reads itself (policy tables, firmware)
   RootWindow object[4];
   uint32_t manifestStatus;                // 0 ok, 1 no manifest magic, 2 bad version/count, 3 hash, 4 bounds, 5 names, 6 overlap, 7 attributes
+  uint32_t manifestVersion;               // SHNGROOT version (1 windows only, 2 adds kernel-read objects); 0 when no manifest magic
   uint32_t magic0, magic1;                // first 8 bytes of the partition's first block
   uint32_t ext4Magic;                     // 16 bits at byte 1080 of the partition (0xef53 on Linux ext4)
   uint32_t ext4Blocks;                    // s_blocks_count_lo at byte 1028
@@ -158,6 +159,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
   layout->manifestStatus = 1;
   if (layout->magic0 == 0x474e4853U && layout->magic1 == 0x544f4f52U) {        // "SHNGROOT"
     uint32_t version = le32 (gScratch + 8), n = le32 (gScratch + 12);
+    layout->manifestVersion = version;
     uint64_t imageBytes = le64 (gScratch + 16);
     layout->manifestStatus = 2;
     // Version 1 holds windows only. Version 2 adds data objects (flags 3, 4096-byte blocks), which are read
