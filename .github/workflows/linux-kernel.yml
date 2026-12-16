@@ -2162,13 +2162,29 @@ jobs:
           grep -n "CONFIG_XNU_OWNER_DATA_VOLUME_UUID" "$FULLWORK/.config" || true
           set -e
           echo "userland build kernel exit=$ec"
-          # The build's own output goes to $FULLWORK/logs/kernel.log; on a link
-          # failure make echoes the tail, but a killed pass (run 49859129627
-          # died after LDFILELIST osfmk with no error line) leaves nothing.
-          # Echo the log tail so the step log is diagnosable without artifacts.
-          if [ "$ec" != 0 ] && [ -f "$FULLWORK/logs/kernel.log" ]; then
-            echo "--- kernel.log tail (build exit=$ec) ---"
-            tail -60 "$FULLWORK/logs/kernel.log" || true
+          # Per-pass build logs are redirected wholesale by the unixnu
+          # driver's run(): the main pass writes logs/kernel.log, the
+          # tolerated bootstrap pass writes logs/kernel-bootstrap.log, and a
+          # failed pass only echoes its tail -30 into this job log. Runs
+          # 49859129627/49866085248: the bootstrap make died after "LDFILELIST
+          # osfmk" with its real error line mid-file - make -j keeps the other
+          # jobs running after one fails, so the failing job's "*** Error"
+          # line sits outside that tail -30 - then archive-01 failed with "No
+          # XNU symbol names" and kernel.log was never created (the main pass
+          # never ran). On ANY failed build, locate every kernel*.log under
+          # both work trees and print its tail plus its error lines, wherever
+          # they sit in the file. BOOTWORK is this job's standalone bootstrap
+          # tree, defined exactly as in the Bootstrap step; the runner paths
+          # carry no spaces, so the unquoted word-splitting below is safe.
+          BOOTWORK="out/$BOARDNAME/$OSSEG/bootstrap"
+          if [ "$ec" != 0 ]; then
+            echo "--- kernel log locator (build exit=$ec) ---"
+            for klog in $(find "$FULLWORK" "$BOOTWORK" -name 'kernel*.log' 2>/dev/null | sort); do
+              echo "== $klog ($(stat -c '%y %s bytes' "$klog" 2>/dev/null || echo stat-failed))"
+              tail -40 "$klog" || true
+              echo "-- error lines in $klog (make ***, Error N, error:, Killed, Terminated, undefined symbols) --"
+              grep -nE '\*\*\*|Error [0-9]+|error:|Killed|Terminated|undefined symbol' "$klog" 2>/dev/null | tail -50 || true
+            done
           fi
           LATE="$FULLWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a"
           if [ -f "$LATE" ]; then
