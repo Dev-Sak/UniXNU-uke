@@ -74,6 +74,21 @@ jobs:
         working-directory: UniXNU
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Validate ADT driver args (from_config)
+        # Lightweight: validate board.toml [adt.chosen.string]
+        # unixnu-driver-args via core driver_args.from_config (the same
+        # reject-invalid-defaults call devicetree.py makes). No tree build.
+        run: |
+          python3 - <<'PY'
+          import sys, tomllib
+          sys.path.insert(0, 'UniXNU/scripts')
+          from unixnu.driver_args import from_config
+          cfg = tomllib.load(open('UniXNU-uke/board.toml', 'rb'))
+          value = from_config(cfg)
+          assert value, 'empty unixnu-driver-args in board.toml [adt.chosen.string]'
+          print(f'ADT driver args OK ({len(value.encode())} bytes): {value}')
+          PY
+
       - name: Probe GH_PAT_PRIVATE access (diagnostic, non-fatal)
         env:
           GH_PAT_PRIVATE: ${{ secrets.GH_PAT_PRIVATE }}
@@ -1249,13 +1264,10 @@ jobs:
           PY
           grep -q '#include <kern/sched.h>' UniXNU-uke/package/BootReset.c && { echo "::error::sched.h still in BootReset.c"; exit 1; }
           grep -q 'extern void ml_io_unmap(vm_offset_t virt, vm_size_t size);' UniXNU-uke/package/BootReset.c || { echo "::error::ml_io_unmap extern missing"; exit 1; }
-          # TM pin provenance (chair): proprietary-files.txt:11 pins
-          # 12ce2693... for the TM blob but our unit's ODM file hashes
-          # 0e68bebf... (harvested twice via root shell) - reconcile the
-          # runner copy to this unit; TOUCH-PORT.md:37 needs the same note
-          # from the owner (doc left untouched here).
-          perl -pi -e 's/12ce2693b965a35e3469984fd95afebb4c0a740ca908159b0a5e6bdad5968619/0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8/g' UniXNU-uke/proprietary-files.txt
-          grep -q 'novatek_nt36532_o82_fw_tm.bin|0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8' UniXNU-uke/proprietary-files.txt
+          # TM pin: committed in proprietary-files.txt (our unit's ODM file
+          # 0e68bebf..., harvested twice via root shell; see TOUCH-PORT.md).
+          # Runner copy is asserted, not mutated (same-commit rule).
+          grep -q 'novatek_nt36532_o82_fw_tm.bin|0e68bebfe977af1ff0e3590cf57fdac5cddacd793fcaf94a887d717f8cec49d8' UniXNU-uke/proprietary-files.txt || { echo "::error::TM pin in proprietary-files.txt is not the 0e68bebf unit blob"; exit 1; }
           python3 - <<'PY'
           import os, tomllib
           from pathlib import Path
@@ -2134,11 +2146,34 @@ jobs:
           touchline=$(grep -h "touch firmware object:" "$FULLWORK/logs/"*.log 2>/dev/null | tail -1 || true)
           if [ -n "$touchline" ]; then
             echo "$touchline"
-            echo "$touchline" | grep -q "sha256 0e68bebf" || { echo "::error::touch firmware object is not the TM blob"; exit 1; }
+            if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then
+              echo "$touchline" | grep -q "sha256 0e68bebf" || echo "::warning::qemu: touch firmware object is not the TM blob (TM assert is hardware-only)"
+            else
+              echo "$touchline" | grep -q "sha256 0e68bebf" || { echo "::error::touch firmware object is not the TM blob"; exit 1; }
+            fi
           else
             echo "::warning::no 'touch firmware object:' line in $FULLWORK/logs"
           fi
           test "$ec" = "0"
+          # HID presence assert on the prelink record (kernel.json): the HID
+          # bundles must be in the closure, and HID must appear as stubbed
+          # sites and/or original-branch owners. Hardware defconfigs only.
+          if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then
+            echo "::warning::qemu: HID kernel.json assert skipped (hardware-only)"
+          else
+            python3 - "$FULLWORK/kernel/kernel.json" <<'PY'
+          import json, sys
+          rec = json.load(open(sys.argv[1]))
+          hid = ('com.apple.iokit.IOHIDFamily', 'com.apple.iokit.IOHIDEventDriver',
+                 'com.apple.driver.AppleInputDeviceSupport')
+          closure = set(rec.get('closure') or [])
+          assert all(h in closure for h in hid), [h for h in hid if h not in closure]
+          stubbed = {o: sum(t.values()) for o, t in (rec.get('stubbed') or {}).items() if o in hid}
+          branches = [b for b in rec.get('native_original_branches', []) if b.get('owner') in hid]
+          assert stubbed or branches, 'HID absent from stubbed and native_original_branches'
+          print(f"HID kernel.json OK: closure=3/3 stubbed={stubbed} original_branches={len(branches)}")
+          PY
+          fi
           df -h "$GITHUB_WORKSPACE" / || df -h
 
       - name: Post-bind assert (seed UUID == .config == kernel.macho literal)

@@ -34,7 +34,7 @@
 
 ## 固件
 
-- 设备 ODM 镜像（`new-port/out/dna/odm/firmware/`）自带：`novatek_nt36532_o82_fw_csot.bin`（245,760 B，`a4f949fb…`，**默认**）、`novatek_nt36532_o82_fw_tm.bin`（`12ce2693…`，备用面板变体）；`…_mp_…` 为产测固件不用。
+- 设备 ODM 镜像（`new-port/out/dna/odm/firmware/`）自带：`novatek_nt36532_o82_fw_csot.bin`（245,760 B，`a4f949fb…`，**默认**）、`novatek_nt36532_o82_fw_tm.bin`（上游 ODM pin `12ce2693…`；**本机单元** ODM 文件经 root shell 两次采集为 `0e68bebf…`，`proprietary-files.txt` 的 TM pin 已按本机单元对齐）；`…_mp_…` 为产测固件不用。
 - 放到 `UniXNU-uke/.cache/firmware/novatek/`（不进 Git），`scripts/gen-touch-firmware.py` 生成 `build/native-touch/NvtFirmware.c` 嵌入内核（245,760 B 精确增加内核体积）。
 - 协议主机测试可直接验证固件：`drivers/NativeNovatekTouch/Test/nvt-protocol.c <bin>` → `firmware: 245760 bytes, 16 partitions, cascade header 1, ILM 95447@0x0 DLM 82079@0x100000`。
 - 下载/扫描失败时先换 TM 变体重编（分钟级）。
