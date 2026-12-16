@@ -605,6 +605,8 @@ jobs:
           # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
           # and BCM2837.h does not. Map it to the per-object CFLAG below.
           printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/uke-qemu_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
@@ -694,6 +696,12 @@ jobs:
           # NATIVE_ADRENO=y force-loads it at the main link in both trees.
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          # MH_FILESET prelink needs the split-segment records: with the key
+          # unset, arm64e-threaded-starts.patch selects the ld-classic branch
+          # (no -add_split_seg_info) and XnuPrelink fails 'Native image has
+          # no split-segment relocation information' (fileset_layout.py:17-20).
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
           tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/$DEFCONFIG_NAME
           # ArmCpu gate (wave-2): bootstrap ARMCPU=0 left libArmCpu.a built
           # but not force-loaded (12 _armcpu_* undefined). Append ARMCPU=y;
@@ -1359,6 +1367,7 @@ jobs:
           assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
           assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
           assert cfg.get('XNU_PL011_UART', False) is True, f'QEMU PL011_UART={cfg.get("XNU_PL011_UART", False)}'
+          assert cfg.get('XNU_KERNEL_CHAINED_FIXUPS', False) is True, f'QEMU KERNEL_CHAINED_FIXUPS={cfg.get("XNU_KERNEL_CHAINED_FIXUPS", False)}'
           print(f'QEMU bootstrap timer gate OK: ARMCPU={armcpu} TIMER={timer}')
           PY
           fi
@@ -1561,6 +1570,27 @@ jobs:
                   print(f'{name}: magic={magic.hex()} (not a thin Mach-O)')
           PY
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
+          echo "--- split-segment load command check ---"
+          KERNEL_IMAGE="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+          python3 - "$KERNEL_IMAGE" <<'PY'
+          import struct, sys
+          try:
+              data = open(sys.argv[1], 'rb').read()
+          except OSError as error:
+              print(f'{sys.argv[1]}: {error} (cannot check LC_SEGMENT_SPLIT_INFO)')
+              sys.exit(0)
+          ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+          at = 32
+          found = False
+          for _ in range(ncmds):
+              cmd, cmdsize = struct.unpack_from('<II', data, at)
+              if cmd == 0x1e:
+                  found = True
+              at += cmdsize
+          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; set CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y)')
+          if not found:
+              print('::warning::native kernel lacks LC_SEGMENT_SPLIT_INFO - prelink will fail with "no split-segment relocation information"')
+          PY
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           echo "--- nm audit: strong definition counts ---"
@@ -1777,6 +1807,27 @@ jobs:
                   print(f'{name}: magic={magic.hex()} (not a thin Mach-O)')
           PY
           "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ld" -v 2>&1 | head -2 || true
+          echo "--- split-segment load command check ---"
+          KERNEL_IMAGE="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+          python3 - "$KERNEL_IMAGE" <<'PY'
+          import struct, sys
+          try:
+              data = open(sys.argv[1], 'rb').read()
+          except OSError as error:
+              print(f'{sys.argv[1]}: {error} (cannot check LC_SEGMENT_SPLIT_INFO)')
+              sys.exit(0)
+          ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+          at = 32
+          found = False
+          for _ in range(ncmds):
+              cmd, cmdsize = struct.unpack_from('<II', data, at)
+              if cmd == 0x1e:
+                  found = True
+              at += cmdsize
+          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; set CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y)')
+          if not found:
+              print('::warning::native kernel lacks LC_SEGMENT_SPLIT_INFO - prelink will fail with "no split-segment relocation information"')
+          PY
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           # Touch-firmware provenance (chair): the stand-in kernel 56a76fe2
