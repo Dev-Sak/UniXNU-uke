@@ -2137,11 +2137,51 @@ jobs:
           PY
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
-          echo "--- largest native __DATA symbols (unstripped symtab) ---"
-          NMD="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/CommandLineTools/usr/bin/nm"
-          [ -x "$NMD" ] || NMD="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/llvm/bin/llvm-nm"
-          [ -x "$NMD" ] || NMD=nm
-          "$NMD" -S -m --size-sort "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped" 2>/dev/null | grep -E '__DATA' | tail -30 || true
+          echo "--- largest native __DATA symbols (symtab) ---"
+          python3 - "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837" <<'PY2'
+          import struct, sys
+          from pathlib import Path
+          base = Path(sys.argv[1])
+          img = next((p for p in (base / 'mach.development.bcm2837.unstripped',
+                                  base / 'mach.development.bcm2837.unstripped.noctf',
+                                  base / 'mach.development.bcm2837') if p.is_file()), None)
+          if img is None:
+              print('no kernel image for symbol dump'); raise SystemExit(0)
+          data = img.read_bytes()
+          ncmds, = struct.unpack_from('<I', data, 16)
+          at, sections, symtab = 32, [], None
+          for _ in range(ncmds):
+              cmd, size = struct.unpack_from('<2I', data, at)
+              if cmd == 0x19:
+                  nsects, = struct.unpack_from('<I', data, at + 64)
+                  for s in range(nsects):
+                      sec = at + 72 + s * 80
+                      sn = data[sec:sec+16].rstrip(b'\0').decode(errors='replace')
+                      sg = data[sec+16:sec+32].rstrip(b'\0').decode(errors='replace')
+                      addr, sz = struct.unpack_from('<QQ', data, sec + 32)
+                      sections.append((sg, sn, addr, sz))
+              elif cmd == 2:
+                  symtab = struct.unpack_from('<4I', data, at + 8)
+              at += size
+          print('symbol source:', img.name, 'symtab:', bool(symtab))
+          if symtab:
+              sy, count, st, _ = symtab
+              rows = []
+              for i in range(count):
+                  ix, kind, sec, desc, val = struct.unpack_from('<IBBHQ', data, sy + i * 16)
+                  if kind & 0x0e == 0x0e and sec and sec <= len(sections):
+                      sg, sn, addr, sz = sections[sec - 1]
+                      if sg in ('__DATA', '__UNIXNU_RW') and addr <= val < addr + sz:
+                          rows.append((val, data[st+ix:data.index(b'\0', st+ix)].decode(errors='replace'), sn))
+              rows.sort()
+              sized = []
+              for i, (val, name, sn) in enumerate(rows):
+                  nxt = rows[i + 1][0] if i + 1 < len(rows) and rows[i + 1][2] == sn else val
+                  sized.append((nxt - val, name, sn, val))
+              sized.sort(reverse=True)
+              for sz, name, sn, val in sized[:30]:
+                  print(f'TOP {sn:16s} {sz:#08x} {name[:64]} @ {val:#x}')
+          PY2
           echo "--- native __DATA relocation totals ---"
           grep -n "TOTAL:.*__UNIXNU_RW\|bytes moved out of native" "$BOOTWORK/logs/kernel.log" 2>/dev/null | tail -8 || true
           echo "relocator wired in executed baseline: $(grep -c 'relocate-native-data.py' "${EXECUTED_BASELINE:-/dev/null}" 2>/dev/null || true)"
