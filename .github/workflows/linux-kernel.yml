@@ -1794,6 +1794,19 @@ jobs:
           echo "--- P0 DIAG-MISSING (prelink.log) ---"
           grep -c 'DIAG-MISSING' "$BOOTWORK/logs/prelink.log" 2>/dev/null || true
           grep -h 'DIAG-MISSING' "$BOOTWORK/logs/prelink.log" 2>/dev/null || echo 'NO DIAG-MISSING LINE FOUND'
+          # The complete regression-policy violation set, not only the first
+          # raise: kernel.py writes the full kit record as kernel.failed.json in
+          # the prelink finally block (scripts/unixnu/kernel.py:408-429), so no
+          # kernel.py patch is needed. One VIOLATION line per owner/target.
+          echo "--- PRELINK POLICY VIOLATIONS (kernel.failed.json) ---"
+          POLICY=$(ls "$BOOTWORK"/tree/scripts/policies/*/prelink-regression.json 2>/dev/null | head -1)
+          if [ -f "$BOOTWORK/kernel/kernel.failed.json" ] && [ -n "$POLICY" ]; then
+            python3 ../UniXNU-uke/scripts/report-prelink-violations.py \
+              "$BOOTWORK/kernel/kernel.failed.json" "$POLICY" || true
+          else
+            echo "no kernel.failed.json or policy (${BOOTWORK}/kernel/kernel.failed.json, ${POLICY:-none})"
+            grep -h 'prelink regression' "$BOOTWORK/logs/prelink.log" 2>/dev/null || true
+          fi
           if [ -f "$BOOTWORK/logs/kernel-bootstrap.log" ]; then
             echo "--- kernel-bootstrap.log FIRST errors ---"
             grep -nE ":[0-9]+:[0-9]+: (fatal )?error:|clang: error:|No rule to make target|uke_link_stubs" "$BOOTWORK/logs/kernel-bootstrap.log" | head -40 || true
