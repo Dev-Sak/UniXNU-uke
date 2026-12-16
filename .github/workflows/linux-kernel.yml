@@ -2132,6 +2132,9 @@ jobs:
           PY
           echo "--- kernel.log force_load / archive lines ---"
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
+          echo "--- native __DATA relocation totals ---"
+          grep -n "TOTAL:.*__UNIXNU_RW\|bytes moved out of native" "$BOOTWORK/logs/kernel.log" 2>/dev/null | tail -8 || true
+          echo "relocator wired in executed baseline: $(grep -c 'relocate-native-data.py' "${EXECUTED_BASELINE:-/dev/null}" 2>/dev/null || true)"
           echo "--- nm audit: strong definition counts ---"
           for sym in _native_ufs_dpu_map _native_ufs_part_find _uke_bt_firmware_read _uke_gunyah_wdt_sleep_tick _native_ufs_root_failure _native_ufs_log_write _native_verified_block_root_authorized; do
             n=$(find "$BOOTWORK/tree/build" -name '*.a' | while read -r a; do "$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/nm" -g "$a" 2>/dev/null | grep -E " T $sym\$"; done | wc -l)
