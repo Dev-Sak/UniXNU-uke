@@ -792,16 +792,55 @@ PINS_D = [
      'bytes), so the reference name identity is the proof.'),
 ]
 
-# Count-asserted: 19 + 11 + 90 reviewed function pins, 3 + 12 data targets.
+# Group E: the INFERRED-16 candidates of the chair122 re-run (2026-12-17), verdicts in
+# inferred16-verdicts.md. Same reviewed-data schema as group D. Fifteen PIN-READY rows:
+# 12 vtable/metaClass identities (addend 0) and 3 dtrace run members with an addend
+# (the kit accepts integer addends, fileset_emit.py:677-680). The 16th candidate
+# (0xfffffe0007f02a80) is HOLD: the imported object sits at __ZTV20RootDomainUserClient
+# - 0x20 and has no defined native symbol to bind, so it is deliberately absent.
+# Every native symbol is unique and none overlaps group D.
+PINS_E = [
+    ('0xfffffe0007ed8178', '__ZTV12IOUserClient', 0,
+     '__DATA_CONST,__const 187-slot vtable: slot-kind pattern + PAC diversity words equal the 24A446 fileset reference and the December native __ZTV12IOUserClient exactly (recomputed); 53 paired slot targets agree by name, the single mismatch is the proven slot-142 refmode pairing artifact (shared IOService::stringFromReturn slot mispaired to _lt_test_locks by a string heuristic whose native field resolves to no defined symbol); runner-up layout 52/2. Original VA is the vtable header (7 native kext GOT imports resolve to the symbol exactly).'),
+    ('0xfffffe0007f03118', '__ZTV16IOUserClient2022', 0,
+     '__DATA_CONST,__const 189-slot vtable: kinds + PAC diversity words equal the reference and December native __ZTV16IOUserClient2022 over the 188-slot overlap (recomputed); 54 paired slot targets agree by name, single mismatch is the proven slot-142 pairing artifact; runner-up 53/2. Original VA is the vtable header (AppleARMPlatform and IOAccessoryManager GOT entries resolve to the symbol exactly).'),
+    ('0xfffffe0007ece208', '__ZTV15IORegistryEntry', 0,
+     '__DATA_CONST,__const 76-slot vtable: kinds + PAC diversity words equal the reference and December native __ZTV15IORegistryEntry exactly (recomputed); 16 paired slot targets agree with zero mismatches; the kinds pattern is unique among all reference __ZTV tables. Original VA is the vtable header (AppleARMPlatform and IODARTFamily GOT entries resolve to the symbol exactly).'),
+    ('0xfffffe0007ecc1f8', '__ZN8IOMapper9metaClassE', 0,
+     '__DATA_CONST,__const gMetaClass pointer object at __ZTV8IOMapper - 0x10 (the adjacent 175-slot vtable 0xfffffe0007ecc208 is layout-identical to the reference and native __ZTV8IOMapper, 58/1); both the reference and the December native define __ZN8IOMapper9metaClassE exactly 0x10 before the vtable (sole native definition) and the object content points at the IOMapper and IOService OSMetaClass instances, the pattern proven by the owner-import-resolved f06128/ec9f88 cases.'),
+    ('0xfffffe0007ed4ba8', '__ZTV21IOInterruptController', 0,
+     '__DATA_CONST,__const 187-slot vtable: kinds + PAC diversity words equal the reference and December native __ZTV21IOInterruptController over the 186-slot overlap (recomputed); 53 paired slot targets agree by name, single mismatch is the proven slot-142 pairing artifact; the kinds pattern is unique among all reference __ZTV tables. Original VA is the vtable header (AppleARMPlatform GOT entry resolves to the symbol exactly).'),
+    ('0xfffffe000b8913e8', '_arm64_backtrace_test_fault_handler.site', -16,
+     '__DATA,__data dtrace run member (apfs/lifs fixup owners, 2 sites). The uniform run delta 0x1effffac000 is verified across all 11 pinned run members; it predicts the native slot 0xfffffff00b83d3e8, which carries no defined symbol. The nearest unique native symbol _arm64_backtrace_test_fault_handler.site sits 0x10 above with the identical gap on the reference side, so the bind is symbol + (-0x10).'),
+    ('0xfffffe000b891428', '_llc_dropped_events', 16,
+     '__DATA,__data dtrace run member (apfs/lifs fixup owners, 5 sites). Uniform run delta 0x1effffac000 verified on all 11 pinned run members predicts the native slot 0xfffffff00b83d428, which carries no defined symbol; the nearest unique native symbol _llc_dropped_events sits 0x10 below with the identical reference-side gap, so the bind is symbol + 0x10.'),
+    ('0xfffffe000b8915a8', '_dtrace_provider_ops', 16,
+     '__DATA,__data dtrace run member (apfs/lifs fixup owners, 6 sites). Uniform run delta 0x1effffac000 predicts the native slot 0xfffffff00b83d5a8, which carries no defined symbol; _dtrace_provider_ops is the sole kit-compatible N_SECT definition 0x10 below with the identical reference-side gap, so the bind is symbol + 0x10 (a same-name private-external nlist at 0xfffffff007c55598 is not a competing definition).'),
+    ('0xfffffe0007ec49d8', '__ZTV12OSCollection', 0,
+     '__DATA_CONST,__const 27-slot vtable: exact length, kinds + PAC diversity words full match; 13 paired slot targets agree by name with zero mismatches; the layout is unique among reference __ZTV tables (runner-up OSNumber 2/11); native name unique.'),
+    ('0xfffffe0007ecc208', '__ZTV8IOMapper', 0,
+     '__DATA_CONST,__const 175-slot vtable header: kinds + PAC diversity words equal the 24A446 reference and December native __ZTV8IOMapper exactly (three-way content identical, recomputed); 58 paired slot targets agree by name, the single mismatch is the proven slot-142 refmode pairing artifact; runner-up IOPMrootDomain 46/13. Companion object 0xfffffe0007ecc1f8 is the gMetaClass pointer at -0x10, pinned separately.'),
+    ('0xfffffe0007ece498', '__ZTV18IODTPlatformExpert', 0,
+     '__DATA_CONST,__const 216-slot vtable: kinds + PAC diversity words match; 59 paired slot targets agree by name, single mismatch is the proven slot-142 pairing artifact; runner-up ArmDTPlatform 57/3 with three real mismatches. Original VA is the vtable header (vstart 0).'),
+    ('0xfffffe0007ecff08', '__ZTV12IOPlatformIO', 0,
+     '__DATA_CONST,__const 170-slot vtable: 52 paired slot targets agree by name vs IOPlatformIO (runner-up IOPMPowerSource 51/2 carries a real second mismatch at slot 168: original ___cxa_pure_virtual vs ref-IPS updateStatus); the single mismatch is the proven slot-142 pairing artifact. The neighbouring 0xfffffe0007ec9f88 object was independently adjudicated as IOPMPowerSource gMetaClass, leaving this as the only IPS/IOP-layout table.'),
+    ('0xfffffe0007ed0500', '__ZTV5IOCPU', 0,
+     '__DATA_CONST,__const 185-slot vtable: 63 paired slot targets agree by name, single mismatch is the proven slot-142 pairing artifact; runner-up ArmCpu 58/6 with six real mismatches. Original VA is the vtable header (vstart 0).'),
+    ('0xfffffe0007f056e0', '__ZTV17IONVRAMController', 0,
+     '__DATA_CONST,__const 174-slot vtable: the only reference __ZTV candidate matching the slot-kind pattern; 52 paired slot targets agree by name, single mismatch is the proven slot-142 pairing artifact. Original VA is the vtable header (vstart 0).'),
+    ('0xfffffe0007f06128', '__ZN14IOPMrootDomain9metaClassE', 0,
+     '__DATA_CONST,__const gMetaClass pointer object at __ZTV14IOPMrootDomain - 0x10 (vstart 16: the adjacent 175-slot table scores 59/1 vs ref __ZTV14IOPMrootDomain). Reference and native both name __ZN<c>9metaClassE at __ZTV<c> - 0x10; the object content follows the gMetaClass-pointer pattern corroborated by the f06128/ec9f88 owner-import cases.'),
+]
 assert len(PINS) == 19 and len(PINS_B) == 11 and len(PINS_C) == 90, \
     (len(PINS), len(PINS_B), len(PINS_C))
 assert len({pin[0] for pin in PINS + PINS_B + PINS_C}) == 120
 assert len({pin[3] for pin in PINS_C}) == 90, 'PINS_C native symbols must be unique'
 assert len(DATA) == 3 and len(PINS_D) == 12, (len(DATA), len(PINS_D))
-assert len({pin[0] for pin in DATA + PINS_D}) == 15, 'data targets must be unique'
-assert len({pin[1] for pin in PINS_D}) == 12, 'PINS_D native symbols must be unique'
-assert not ({pin[1] for pin in PINS_D} & {pin[1] for pin in DATA}), \
-    'PINS_D and DATA native symbols must not overlap'
+assert len(PINS_E) == 15, len(PINS_E)
+assert len({pin[0] for pin in DATA + PINS_D + PINS_E}) == 30, 'data targets must be unique'
+assert len({pin[1] for pin in PINS_D + PINS_E}) == 27, 'PINS_D/PINS_E native symbols must be unique'
+assert not ({pin[1] for pin in PINS_D + PINS_E} & {pin[1] for pin in DATA}), \
+    'PINS_D/PINS_E and DATA native symbols must not overlap'
 
 fixtures = Path(sys.argv[1])
 base = fixtures / 'fileset-24A446-symbols.json'
@@ -813,7 +852,7 @@ if record.get('inputs') != PINNED_INPUTS:
 for path in sorted(fixtures.glob('fileset-*-symbols.json')):
     other = json.loads(path.read_text())
     for entry in other.get('data', []):
-        if any(entry.get('original') == pin[0] for pin in DATA + PINS_D):
+        if any(entry.get('original') == pin[0] for pin in DATA + PINS_D + PINS_E):
             raise SystemExit(f'::error::data target {entry["original"]} already reviewed in {path}')
     for entry in other.get('functions', []):
         if any(entry.get('original') == hex(pin[0]) for pin in PINS + PINS_B + PINS_C):
@@ -838,9 +877,9 @@ payload = {
          'native_symbol': symbol, 'evidence': evidence}
         for original, size, digest, symbol, evidence in PINS_C],
     'data': [{'original': original, 'native_symbol': symbol, 'addend': addend, 'evidence': evidence}
-             for original, symbol, addend, evidence in DATA + PINS_D],
+             for original, symbol, addend, evidence in DATA + PINS_D + PINS_E],
 }
-assert len(payload['functions']) == 120 and len(payload['data']) == 15, \
+assert len(payload['functions']) == 120 and len(payload['data']) == 30, \
     (len(payload['functions']), len(payload['data']))
 out.write_text(json.dumps(payload, indent=1) + '\n')
 print(f'P0 pins: {len(payload["functions"])} functions, {len(payload["data"])} data in {out.name}')
