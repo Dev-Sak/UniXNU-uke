@@ -1538,7 +1538,7 @@ jobs:
           record = json.loads(open(sys.argv[1]).read().strip().rstrip(','))
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
-          echo 'stub compile adds: -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers'
+          echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
           echo "--- slice architecture (archive vs kernel object) ---"
           for a in "$BOOTWORK/tree/build/native-legacy-display/libNativeLegacyDisplay.late.a" "$BOOTWORK/tree/build/bringup-stubs/libBringupStubs.a"; do
             echo "== $a"
@@ -1771,7 +1771,7 @@ jobs:
           record = json.loads(open(sys.argv[1]).read().strip().rstrip(','))
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
-          echo 'stub compile adds: -mcpu=apple-a14 -mbranch-protection=bti -fptrauth-function-pointer-type-discrimination -Xclang -fptrauth-block-descriptor-pointers'
+          echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
           echo "--- undefined symbols full list (kernel.log) ---"
           grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
           wc -l /tmp/undefined-userland.txt || true
