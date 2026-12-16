@@ -685,8 +685,19 @@ jobs:
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
               '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf\n')
+          # QEMU bring-up waiver (run 49880756150): original-storage
+          # bindings.json is produced only by build-virtio-mmio-bindings.py
+          # from device-only audit inputs (IOStorageFamily reference, KDK
+          # snapshot, live gdb registers) a cold CI runner cannot have. The
+          # check is inapplicable on QEMU: its kernel is source-built and has
+          # no original prelinked IOBlockStorageDevice at those addresses.
+          # Skip only the consistency check; the storage archives still link.
+          rep('      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'',
+              '      if [ -f "$ROOT/build/virtio-mmio-block/bindings.json" ] && [ -f "$ROOT/build/ram-block/bindings.json" ]; then\n      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'')
+          rep('PY_BINDINGS\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o',
+              'PY_BINDINGS\n      else\n        echo "QEMU bring-up waiver: original-storage bindings.json absent (device-only audit inputs); original-binding consistency check skipped"\n      fi\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o')
           p.write_text(t)
-          print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
+          print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
           test "$(grep -c 'XNU_PL011_UART' UniXNU/scripts/build-xnu-4k-baseline.sh)" = "1" || { echo "::error::PL011_UART per-object patch missing"; exit 1; }
           # The defconfig carries the bring-up switch; keep this append as a
@@ -1050,8 +1061,19 @@ jobs:
               'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           rep('    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n',
               '    build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped\n  python3 scripts/split-seg-if-missing.py build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf\n')
+          # QEMU bring-up waiver (run 49880756150): original-storage
+          # bindings.json is produced only by build-virtio-mmio-bindings.py
+          # from device-only audit inputs (IOStorageFamily reference, KDK
+          # snapshot, live gdb registers) a cold CI runner cannot have. The
+          # check is inapplicable on QEMU: its kernel is source-built and has
+          # no original prelinked IOBlockStorageDevice at those addresses.
+          # Skip only the consistency check; the storage archives still link.
+          rep('      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'',
+              '      if [ -f "$ROOT/build/virtio-mmio-block/bindings.json" ] && [ -f "$ROOT/build/ram-block/bindings.json" ]; then\n      python3 - "$VIRTIO_ARCHIVE" "$RAM_BLOCK_ARCHIVE" <<\'PY_BINDINGS\'')
+          rep('PY_BINDINGS\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o',
+              'PY_BINDINGS\n      else\n        echo "QEMU bring-up waiver: original-storage bindings.json absent (device-only audit inputs); original-binding consistency check skipped"\n      fi\n      RAM_BLOCK_OBJECT=$ROOT/build/ram-block/NativeRamBlock.o')
           p.write_text(t)
-          print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
+          print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
           # Series guard relaxation into the applied xnu-12377 series:
           cp UniXNU-uke/patches/xnu/zzzz-offline-owner-systemos-bringup.patch UniXNU-uke/patches/xnu-12377/
