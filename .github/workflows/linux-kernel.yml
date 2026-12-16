@@ -608,7 +608,7 @@ jobs:
           rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           rep('EXTRA_MAKE_ARGS=()',
-              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info -Wl,-kernel")')
+              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -944,7 +944,7 @@ jobs:
           rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           rep('EXTRA_MAKE_ARGS=()',
-              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info -Wl,-kernel")')
+              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-rename_segment,__LASTDATA_CONST,__LAST -Wl,-add_split_seg_info -Wl,-kernel")')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -1705,6 +1705,13 @@ jobs:
           print('record ptrauth/mcpu args:', [a for a in record['arguments'] if 'ptrauth' in a or 'branch-protection' in a or a.startswith('-mcpu')])
           PY
           echo 'stub compile flags: -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding (ptrauth flags reverted per auth-ptr analysis)'
+          echo "--- kernel link arguments (split-seg flags?) ---"
+          LINKARGS="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.link/mach.development.bcm2837.linkarguments"
+          if [ -f "$LINKARGS" ]; then
+            grep -o -- '-Wl,-add_split_seg_info\|-Wl,-kernel\|-Wl,-threaded_starts_section\|-fuse-ld=[^ ]*' "$LINKARGS" | sort | uniq -c || true
+          else
+            echo "linkarguments absent: $LINKARGS"
+          fi
           echo "--- fips POST HMAC provider presence ---"
           KERNEL_UNSTRIPPED="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
           for f in "$KERNEL_UNSTRIPPED" "$BOOTWORK/tree/build/corecrypto-2023/"*.a; do
@@ -1935,6 +1942,13 @@ jobs:
           grep -E '^  "_[^"]+", referenced from:' "$FULLWORK/logs/kernel.log" 2>/dev/null | sort -u > /tmp/undefined-userland.txt || true
           wc -l /tmp/undefined-userland.txt || true
           cat /tmp/undefined-userland.txt || true
+          echo "--- kernel link arguments (split-seg flags?) ---"
+          LINKARGS="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.link/mach.development.bcm2837.linkarguments"
+          if [ -f "$LINKARGS" ]; then
+            grep -o -- '-Wl,-add_split_seg_info\|-Wl,-kernel\|-Wl,-threaded_starts_section\|-fuse-ld=[^ ]*' "$LINKARGS" | sort | uniq -c || true
+          else
+            echo "linkarguments absent: $LINKARGS"
+          fi
           echo "--- fips POST HMAC provider presence ---"
           KERNEL_UNSTRIPPED="$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
           for f in "$KERNEL_UNSTRIPPED" "$BOOTWORK/tree/build/corecrypto-2023/"*.a; do
