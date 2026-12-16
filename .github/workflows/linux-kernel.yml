@@ -743,6 +743,18 @@ jobs:
             if grep -q -- "--fileset-reference" UniXNU-uke/board.toml; then echo "::error::--fileset-reference still present in board.toml"; exit 1; fi
             python3 -c "import tomllib;tomllib.load(open('UniXNU-uke/board.toml','rb'))" || { echo "::error::board.toml does not parse after fileset-reference removal"; exit 1; }
           fi
+          # Series guard relaxation into the applied xnu-12377 series -- the
+          # same copy the hardware path runs below (kept byte-identical there).
+          # The QEMU branch exits before it, so without this the unrelaxed
+          # guard from offline-owner-systemos-mount.patch (OWNER_DATA_MOUNT
+          # without OWNER_BOOT_MANIFEST) fires on uke-qemu_defconfig's
+          # CONFIG_XNU_BRINGUP_OWNER_CACHE bring-up path (run 49874133529:
+          # kern_exec.c "Scratch Data mounting requires the authenticated
+          # original OS startup path"). The bring-up patch lives in
+          # patches/xnu and must be placed in the applied series.
+          cp UniXNU-uke/patches/xnu/zzzz-offline-owner-systemos-bringup.patch UniXNU-uke/patches/xnu-12377/
+          grep -qx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series || echo 'zzzz-offline-owner-systemos-bringup.patch' >> UniXNU-uke/patches/xnu-12377/series
+          test "$(grep -cx 'zzzz-offline-owner-systemos-bringup.patch' UniXNU-uke/patches/xnu-12377/series)" = "1"
           exit 0
           fi
           perl -pi -e 's/^last_lba = .*$/last_lba = 0x1d497fa/' UniXNU-uke/board.toml
