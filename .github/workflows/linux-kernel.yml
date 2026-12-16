@@ -1607,6 +1607,14 @@ jobs:
           PY
           python3 -m py_compile "$BOOTWORK/tree/kits/XnuPrelink/kc_image.py" || { echo "::error::kc_image.py does not parse after patch"; exit 1; }
           grep -qF "imports.append((self.data[strings + name_offset:end].decode()" "$BOOTWORK/tree/kits/XnuPrelink/kc_image.py" || { echo "::error::kc_image import patch missing"; exit 1; }
+          # P0 pairing (FIX-P0-PAIRING): order-between-anchors pairing in
+          # fileset_match, and exact translated native function starts in
+          # fileset_segmented (the layout exists only there). Both tracks use
+          # this step; anchors are count-asserted in the script.
+          python3 ../UniXNU-uke/scripts/fix-p0-pairing.py "$BOOTWORK/tree/kits/XnuPrelink/fileset_match.py" "$BOOTWORK/tree/kits/XnuPrelink/fileset_segmented.py" || { echo "::error::P0 pairing patch failed"; exit 1; }
+          python3 -m py_compile "$BOOTWORK/tree/kits/XnuPrelink/fileset_match.py" "$BOOTWORK/tree/kits/XnuPrelink/fileset_segmented.py" || { echo "::error::P0 pairing patch does not parse"; exit 1; }
+          grep -qF "pair_orders_between_anchors" "$BOOTWORK/tree/kits/XnuPrelink/fileset_match.py" || { echo "::error::P0 pairing order method missing"; exit 1; }
+          grep -qF "exact_native_targets" "$BOOTWORK/tree/kits/XnuPrelink/fileset_segmented.py" || { echo "::error::P0 exact native symbol rule missing"; exit 1; }
           # P0 diagnostic (DIAG-P0, diagnostic only): scripts/diag-p0.py
           # (kept in a file: this step must stay under GitHub's 21000-char
           # expression limit). Prints one DIAG-MISSING JSON line for the
