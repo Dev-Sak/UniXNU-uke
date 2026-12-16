@@ -576,6 +576,20 @@ jobs:
               'EXTRA_MAKE_ARGS+=("start.o_SFLAGS_ADD=-DXNU_NATIVE_ARCH_TIMER=$NATIVE_ARCH_TIMER")\nif [ "${XNU_PL011_UART:-0}" = 1 ]; then EXTRA_MAKE_ARGS+=("pe_serial.o_CFLAGS_ADD=-DPL011_UART"); fi')
           rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then',
               'echo "LINK ENV: CORECRYPTO=${XNU_SOURCE_CORECRYPTO14:-0} BOOTSTRAP=$BOOTSTRAP LEGACY=${XNU_NATIVE_LEGACY_DISPLAY:-0} EXTRA_LD=[${XNU_EXTRA_LD_ARCHIVES:-}]"\nif [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then')
+          stubs = """mkdir -p .cache/xnu-work/osfmk/arm64
+          cat > .cache/xnu-work/osfmk/arm64/uke_link_stubs.c <<'UKE_EOF'
+          #include <sys/types.h>
+          #include <stdbool.h>
+          __attribute__((weak)) void uke_boot_stage(const char *t) { (void)t; }
+          __attribute__((weak)) void uke_boot_stage_bind(uintptr_t f, unsigned w, unsigned h, unsigned s, unsigned d) { (void)f; (void)w; (void)h; (void)s; (void)d; }
+          __attribute__((weak)) void uke_boot_stage_unbind(void) {}
+          __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
+          __attribute__((weak)) void native_source_storage_start(void) {}
+          __attribute__((weak)) void native_legacy_method_trace(void *client, uint32_t selector, const void *args, uint32_t result, unsigned phase) { (void)client; (void)selector; (void)args; (void)result; (void)phase; }
+          UKE_EOF
+          grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
+          """
+          rep('python3 scripts/prepare-xnu-source.py', stubs + 'python3 scripts/prepare-xnu-source.py')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -883,6 +897,20 @@ jobs:
               'rm -f "$CRYPTO_OBJECT_DIR/prng_random.o"\n    rm -f "$ROOT/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/OSKext.cpo"')
           rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then',
               'echo "LINK ENV: CORECRYPTO=${XNU_SOURCE_CORECRYPTO14:-0} BOOTSTRAP=$BOOTSTRAP LEGACY=${XNU_NATIVE_LEGACY_DISPLAY:-0} EXTRA_LD=[${XNU_EXTRA_LD_ARCHIVES:-}]"\nif [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$BOOTSTRAP" = 0 ]; then')
+          stubs = """mkdir -p .cache/xnu-work/osfmk/arm64
+          cat > .cache/xnu-work/osfmk/arm64/uke_link_stubs.c <<'UKE_EOF'
+          #include <sys/types.h>
+          #include <stdbool.h>
+          __attribute__((weak)) void uke_boot_stage(const char *t) { (void)t; }
+          __attribute__((weak)) void uke_boot_stage_bind(uintptr_t f, unsigned w, unsigned h, unsigned s, unsigned d) { (void)f; (void)w; (void)h; (void)s; (void)d; }
+          __attribute__((weak)) void uke_boot_stage_unbind(void) {}
+          __attribute__((weak)) bool uke_platform_sleep_ready(void) { return false; }
+          __attribute__((weak)) void native_source_storage_start(void) {}
+          __attribute__((weak)) void native_legacy_method_trace(void *client, uint32_t selector, const void *args, uint32_t result, unsigned phase) { (void)client; (void)selector; (void)args; (void)result; (void)phase; }
+          UKE_EOF
+          grep -qx 'osfmk/arm64/uke_link_stubs.c' .cache/xnu-work/osfmk/conf/files.arm64 || printf 'osfmk/arm64/uke_link_stubs.c\\t\\tstandard\\n' >> .cache/xnu-work/osfmk/conf/files.arm64
+          """
+          rep('python3 scripts/prepare-xnu-source.py', stubs + 'python3 scripts/prepare-xnu-source.py')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
