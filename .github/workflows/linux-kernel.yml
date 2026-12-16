@@ -710,6 +710,11 @@ jobs:
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
               'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+          # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
+          # cache can be stale/incomplete (5 __firehose_* undefined from
+          # subr_log.o/log.o). Rebuild it unless it actually defines them.
+          rep('if [ ! -f "$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a" ]; then\n  bash scripts/build-firehose.sh\nfi',
+              'FIREHOSE_LIB="$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a"\nNM="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/CommandLineTools/usr/bin/nm"\n[ -x "$NM" ] || NM="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/llvm/bin/llvm-nm"\n[ -x "$NM" ] || NM=nm\nif [ ! -f "$FIREHOSE_LIB" ] || ! "$NM" "$FIREHOSE_LIB" 2>/dev/null | grep -q \'T ___firehose_merge_updates\'; then\n  rm -f "$FIREHOSE_LIB"\n  bash scripts/build-firehose.sh\nfi\nfor _fh in ___firehose_buffer_create ___firehose_buffer_tracepoint_reserve ___firehose_buffer_tracepoint_flush ___firehose_kernel_configuration_valid ___firehose_merge_updates; do\n  "$NM" "$FIREHOSE_LIB" 2>/dev/null | grep -q "T $_fh" || { echo "::error::libfirehose_kernel.a lacks $_fh"; exit 1; }\ndone')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
@@ -1117,6 +1122,11 @@ jobs:
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
               'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+          # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
+          # cache can be stale/incomplete (5 __firehose_* undefined from
+          # subr_log.o/log.o). Rebuild it unless it actually defines them.
+          rep('if [ ! -f "$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a" ]; then\n  bash scripts/build-firehose.sh\nfi',
+              'FIREHOSE_LIB="$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a"\nNM="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/CommandLineTools/usr/bin/nm"\n[ -x "$NM" ] || NM="${UNIXNU_TOOLCHAIN:-/opt/unixnu-linux}/llvm/bin/llvm-nm"\n[ -x "$NM" ] || NM=nm\nif [ ! -f "$FIREHOSE_LIB" ] || ! "$NM" "$FIREHOSE_LIB" 2>/dev/null | grep -q \'T ___firehose_merge_updates\'; then\n  rm -f "$FIREHOSE_LIB"\n  bash scripts/build-firehose.sh\nfi\nfor _fh in ___firehose_buffer_create ___firehose_buffer_tracepoint_reserve ___firehose_buffer_tracepoint_flush ___firehose_kernel_configuration_valid ___firehose_merge_updates; do\n  "$NM" "$FIREHOSE_LIB" 2>/dev/null | grep -q "T $_fh" || { echo "::error::libfirehose_kernel.a lacks $_fh"; exit 1; }\ndone')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
