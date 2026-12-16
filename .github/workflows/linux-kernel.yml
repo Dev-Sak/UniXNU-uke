@@ -1436,6 +1436,10 @@ jobs:
         run: |
           if [ "${{ inputs.defconfig }}" = "uke-qemu_defconfig" ]; then echo "qemu defconfig: skipping hardware firmware staging"; exit 0; fi
           if [ -z "${UKE_SEED_B64_0:-}" ]; then
+            if [ "${{ inputs.defconfig }}" = "uke-userland_defconfig" ]; then
+              echo "::error::UKE_SEED_B64_0 secret absent: uke-userland requires the pinned Data seed (8c12ae5b...); refusing seedless bind"
+              exit 1
+            fi
             echo "::warning::UKE_SEED_B64_0 secret absent; Data seed not staged (kernel-only bind skipped)"
             exit 0
           fi
