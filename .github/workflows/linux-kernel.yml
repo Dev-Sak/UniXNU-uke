@@ -607,6 +607,8 @@ jobs:
           # plain archive is not in the link composition (FINAL list verified).
           rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
+          rep('EXTRA_MAKE_ARGS=()',
+              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info -Wl,-kernel")')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -636,8 +638,6 @@ jobs:
           # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
           # and BCM2837.h does not. Map it to the per-object CFLAG below.
           printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
-          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/uke-qemu_defconfig
-          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
           # The bootstrap main link needs the same force-load gate open
           # (baseline :607 requires SOURCE_CORECRYPTO14=1) and the stubs.
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
@@ -727,12 +727,10 @@ jobs:
           # NATIVE_ADRENO=y force-loads it at the main link in both trees.
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/bootstrap_defconfig
           printf '%s\n' 'CONFIG_XNU_NATIVE_ADRENO=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
-          # MH_FILESET prelink needs the split-segment records: with the key
-          # unset, arm64e-threaded-starts.patch selects the ld-classic branch
-          # (no -add_split_seg_info) and XnuPrelink fails 'Native image has
-          # no split-segment relocation information' (fileset_layout.py:17-20).
-          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
-          printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/$DEFCONFIG_NAME
+          # MH_FILESET prelink needs the split-segment records. KERNEL_CHAINED_FIXUPS
+          # stays UNSET (XnuPrelink cannot parse chained-fixup imports); the
+          # ld-classic branch of arm64e-threaded-starts.patch is kept and
+          # -Wl,-add_split_seg_info is injected via EXTRA_KC_LINKARGS below.
           tail -7 UniXNU-uke/configs/bootstrap_defconfig; tail -3 UniXNU-uke/configs/$DEFCONFIG_NAME
           # ArmCpu gate (wave-2): bootstrap ARMCPU=0 left libArmCpu.a built
           # but not force-loaded (12 _armcpu_* undefined). Append ARMCPU=y;
@@ -945,6 +943,8 @@ jobs:
           # plain archive is not in the link composition (FINAL list verified).
           rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
               'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
+          rep('EXTRA_MAKE_ARGS=()',
+              'EXTRA_MAKE_ARGS=()\nEXTRA_MAKE_ARGS+=("EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info -Wl,-kernel")')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -1476,7 +1476,6 @@ jobs:
           assert armcpu is True, f'QEMU bootstrap ARMCPU={armcpu}'
           assert not (timer and not armcpu), f'timer gate would fail: TIMER={timer} ARMCPU={armcpu}'
           assert cfg.get('XNU_PL011_UART', False) is True, f'QEMU PL011_UART={cfg.get("XNU_PL011_UART", False)}'
-          assert cfg.get('XNU_KERNEL_CHAINED_FIXUPS', False) is True, f'QEMU KERNEL_CHAINED_FIXUPS={cfg.get("XNU_KERNEL_CHAINED_FIXUPS", False)}'
           print(f'QEMU bootstrap timer gate OK: ARMCPU={armcpu} TIMER={timer}')
           PY
           fi
@@ -1765,7 +1764,7 @@ jobs:
               if cmd == 0x1e:
                   found = True
               at += cmdsize
-          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; set CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y)')
+          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
               print('::warning::native kernel lacks LC_SEGMENT_SPLIT_INFO - prelink will fail with "no split-segment relocation information"')
           PY
@@ -1995,7 +1994,7 @@ jobs:
               if cmd == 0x1e:
                   found = True
               at += cmdsize
-          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; set CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y)')
+          print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
               print('::warning::native kernel lacks LC_SEGMENT_SPLIT_INFO - prelink will fail with "no split-segment relocation information"')
           PY
