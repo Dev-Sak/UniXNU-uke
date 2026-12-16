@@ -2086,9 +2086,27 @@ jobs:
           uint64_t boot_diag_scan(uint64_t budget) { (void)budget; return 0; }
           int boot_diag_stream(int (*emit)(const void *, uint32_t, void *), void *arg) { (void)emit; (void)arg; return -1; }
           volatile uint32_t boot_log_rounds = 0;
-          volatile int native_gpu_addon_stage, native_gpu_addon_status, native_gpu_addon2_stage, native_gpu_addon2_status;
-          volatile int native_gpu_addon_files, native_gpu_addon_written, native_gpu_addon_same, native_gpu_addon_failed, native_gpu_addon_error;
-          volatile uint64_t native_data_io_reads, native_data_io_writes, native_data_flushes, native_data_persist_errors;
+          // The 13 counters below are strongly defined in the final link by the
+          // real providers: kern_exec.o (zzy-native-gpu-addon-mount.patch:
+          // native_gpu_addon*) and NativeRamBlock.o (libRamBlock.a:
+          // native_data_*). Run 49866057131 failed the final kernel link with
+          // exactly these 13 duplicate symbols. Weak so the strong providers
+          // win (uke_link_stubs.c pattern); with no provider present these
+          // remain the sole definitions and the no-op semantics hold. Weak
+          // never causes a duplicate-symbol error.
+          __attribute__((weak)) volatile int native_gpu_addon_stage;
+          __attribute__((weak)) volatile int native_gpu_addon_status;
+          __attribute__((weak)) volatile int native_gpu_addon2_stage;
+          __attribute__((weak)) volatile int native_gpu_addon2_status;
+          __attribute__((weak)) volatile int native_gpu_addon_files;
+          __attribute__((weak)) volatile int native_gpu_addon_written;
+          __attribute__((weak)) volatile int native_gpu_addon_same;
+          __attribute__((weak)) volatile int native_gpu_addon_failed;
+          __attribute__((weak)) volatile int native_gpu_addon_error;
+          __attribute__((weak)) volatile uint64_t native_data_io_reads;
+          __attribute__((weak)) volatile uint64_t native_data_io_writes;
+          __attribute__((weak)) volatile uint64_t native_data_flushes;
+          __attribute__((weak)) volatile uint64_t native_data_persist_errors;
           EOF
           "$UNIXNU_TOOLCHAIN/llvm/bin/clang" -target arm64e-apple-ios27.0.0 -mkernel -ffreestanding -c "$workspace/build/bringup-stubs/bringup-stubs.c" -o "$workspace/build/bringup-stubs/bringup-stubs.o"
           BSTUB_AR="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin/ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR="$UNIXNU_TOOLCHAIN/llvm/bin/llvm-ar"; [ -x "$BSTUB_AR" ] || BSTUB_AR=ar
