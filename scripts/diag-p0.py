@@ -146,8 +146,16 @@ HELPER = '''    def _diag_missing(self, site, target, kind):
                 if cached is None:
                     ref_data = open(ref_path, 'rb').read()
                     ref_root = Image(ref_data, 0)
-                    _va, ref_at = ref_root.entries['com.apple.kernel']
-                    ref_kernel = Image(ref_data, ref_at)
+                    # The comparison kernel is normally a plain MH_EXECUTE kernel
+                    # (RELEASE, symbol-bearing), not an MH_FILESET: only a fileset
+                    # root has named entries.  Both forms name the kernel image.
+                    if 'com.apple.kernel' in ref_root.entries:
+                        _va, ref_at = ref_root.entries['com.apple.kernel']
+                        ref_kernel = Image(ref_data, ref_at)
+                        info['reference_layout'] = 'fileset'
+                    else:
+                        ref_kernel = ref_root
+                        info['reference_layout'] = 'mh_execute'
                     cached = (ref_kernel.base, ref_kernel.symbols())
                     self._diag_ref_symbols = cached
                 ref_base, ref_symbols = cached
