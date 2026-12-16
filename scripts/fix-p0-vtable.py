@@ -31,6 +31,14 @@
 #     __ZTV9IOService, proven by the unique shift-514 alignment and the
 #     native vtable (90/90), and unreachable (134 ADRP sites / 0 resolving;
 #     no data pointers).  No policy exemption is needed for them.
+#   * 12 missing-data targets -> their native symbols (see PINS_D)
+#     The hw50 dtrace __data run members (11, apfs/lifs fixup owners) and
+#     _buffer_map (__common, IOHIDFamily/AppleUSBHostMergeProperties owners):
+#     each is an exact section+offset translation hit in the 24A446 fileset
+#     reference and a unique native symbol in the December native kernel
+#     (chair122 review).  _dtrace_ecb_add.site.69's native name carries a
+#     build-local linker-uniquifier suffix (.site.76), resolved by the uniform
+#     run-position delta; see the entry evidence.
 import json
 import sys
 from pathlib import Path
@@ -651,11 +659,149 @@ PINS_C = [
      'ADRP sites / 0 resolve, 0 data pointers.'),
 ]
 
-# Count-asserted: 19 + 11 + 90 reviewed function pins, 3 data targets.
+# Group D: the 12 PINNABLE-EXACT missing-data targets of the hw50 report
+# (chair122 review: 122 unique targets, 433 owner/target pairs).  Data pins
+# use the kit's reviewed-data schema (original, native_symbol, addend,
+# evidence); the mechanism requires recorded evidence and a native symbol
+# resolving to exactly one address, and recomputes no size/digest for data
+# entries (only function pins carry original_sha256, re-hashed by
+# anchor_reviewed).  Every identity was re-verified programmatically before
+# pinning: the section+offset translation into the 24A446 fileset reference
+# lands on the symbol exactly (unique in the reference symtab), the original
+# VA sits in the claimed section of the com.apple.kernel entry, and the
+# December native kernel (kernel.macho, 56a76f...) defines the symbol exactly
+# once with a kit-compatible N_SECT kind.  The 11 dtrace run members share a
+# uniform native delta (native = original + 0x1effffac000) across the run.
+PINS_D = [
+    ('0xfffffe000b891468', '_dtrace_statvar_maxsize_max', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_statvar_maxsize_max as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members; re-verified in the kernel.macho '
+     'entry symtabs). dtrace tunable content differs across builds as '
+     'expected.'),
+    ('0xfffffe000b8914a8', '_dtrace_strsize_max', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_strsize_max as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). dtrace tunable content differs '
+     'across builds as expected.'),
+    ('0xfffffe000b891528', '_dtrace_buflimit_max', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_buflimit_max as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). dtrace tunable content differs '
+     'across builds as expected.'),
+    ('0xfffffe000b891568', '_dtrace_deadman_user', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_deadman_user as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). dtrace tunable content differs '
+     'across builds as expected.'),
+    ('0xfffffe000b8915e8', '_dtrace_probe_create.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_probe_create.site as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). Probe-site descriptor content '
+     'differs across builds as expected.'),
+    ('0xfffffe000b891628', '_dtrace_init.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_init.site as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). Probe-site descriptor content '
+     'differs across builds as expected.'),
+    ('0xfffffe000b891668', '_dtrace_strref.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_strref.site as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). Probe-site descriptor content '
+     'differs across builds as expected.'),
+    ('0xfffffe000b8916a8', '_dtrace_hash_resize.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_hash_resize.site as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). Probe-site descriptor content '
+     'differs across builds as expected.'),
+    ('0xfffffe000b8916e8', '_dtrace_ecb_add.site.76', 0,
+     '__DATA,__data dtrace kext-facing target, run slot 10 of the 0x40-spaced '
+     'run 0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_ecb_add.site.69 as the sole symbol at the translated VA '
+     '(re-verified). The .NN suffix is a build-local linker-uniquifier, not '
+     'part of the identity: the reference and the December native each carry '
+     'two _dtrace_ecb_add.site symbols with different suffixes (.69 vs .76), '
+     'the same pattern recurs for _dtrace_init.site (.46/.53) and '
+     '_dtrace_ecb_aggregation_create.site (.70/.77), and the two runs align '
+     '1:1 across all 16 window symbols, so position is the identity. The '
+     'uniform native delta 0x1effffac000 (verified across all 11 proven run '
+     'members) predicts the native slot __DATA base 0xfffffff00b834000 + '
+     'original offset 0x96e8 = 0xfffffff00b83d6e8, whose sole defined symbol '
+     '(N_SECT, unique natively) is _dtrace_ecb_add.site.76. The kit binds '
+     'only on an exact unique native name, so a future renumbering can '
+     'degrade this pin to a skip, never misbind it.'),
+    ('0xfffffe000b891728', '_dtrace_ecb_aggregation_create.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_ecb_aggregation_create.site as the sole symbol at the '
+     'translated VA (re-verified); the December native kernel defines it '
+     'exactly once at the run-consistent address (native = original + '
+     '0x1effffac000, uniform across all 11 proven run members). Probe-site '
+     'descriptor content differs across builds as expected.'),
+    ('0xfffffe000b891768', '_dtrace_format_add.site', 0,
+     '__DATA,__data dtrace kext-facing target of the 0x40-spaced run '
+     '0xfffffe000b891468..0x768 (apfs/lifs fixup owners). Section+offset '
+     'translation into the 24A446 fileset reference lands on '
+     '_dtrace_format_add.site as the sole symbol at the translated VA '
+     '(re-verified); the December native kernel defines it exactly once at '
+     'the run-consistent address (native = original + 0x1effffac000, uniform '
+     'across all 11 proven run members). Probe-site descriptor content '
+     'differs across builds as expected.'),
+    ('0xfffffe000b92afa8', '_buffer_map', 0,
+     '__DATA,__common kext-facing target (IOHIDFamily/'
+     'AppleUSBHostMergeProperties fixup owners). Section+offset translation '
+     'into the 24A446 fileset reference lands on _buffer_map as the sole '
+     'symbol at the translated VA inside the reference __common (re-verified)'
+     '; the December native kernel defines _buffer_map exactly once, in its '
+     'own __DATA,__common. Zero-filled common object: no content fingerprint '
+     'exists on either side (the original address carries no file-backed '
+     'bytes), so the reference name identity is the proof.'),
+]
+
+# Count-asserted: 19 + 11 + 90 reviewed function pins, 3 + 12 data targets.
 assert len(PINS) == 19 and len(PINS_B) == 11 and len(PINS_C) == 90, \
     (len(PINS), len(PINS_B), len(PINS_C))
 assert len({pin[0] for pin in PINS + PINS_B + PINS_C}) == 120
 assert len({pin[3] for pin in PINS_C}) == 90, 'PINS_C native symbols must be unique'
+assert len(DATA) == 3 and len(PINS_D) == 12, (len(DATA), len(PINS_D))
+assert len({pin[0] for pin in DATA + PINS_D}) == 15, 'data targets must be unique'
+assert len({pin[1] for pin in PINS_D}) == 12, 'PINS_D native symbols must be unique'
+assert not ({pin[1] for pin in PINS_D} & {pin[1] for pin in DATA}), \
+    'PINS_D and DATA native symbols must not overlap'
 
 fixtures = Path(sys.argv[1])
 base = fixtures / 'fileset-24A446-symbols.json'
@@ -667,7 +813,7 @@ if record.get('inputs') != PINNED_INPUTS:
 for path in sorted(fixtures.glob('fileset-*-symbols.json')):
     other = json.loads(path.read_text())
     for entry in other.get('data', []):
-        if any(entry.get('original') == pin[0] for pin in DATA):
+        if any(entry.get('original') == pin[0] for pin in DATA + PINS_D):
             raise SystemExit(f'::error::data target {entry["original"]} already reviewed in {path}')
     for entry in other.get('functions', []):
         if any(entry.get('original') == hex(pin[0]) for pin in PINS + PINS_B + PINS_C):
@@ -692,9 +838,9 @@ payload = {
          'native_symbol': symbol, 'evidence': evidence}
         for original, size, digest, symbol, evidence in PINS_C],
     'data': [{'original': original, 'native_symbol': symbol, 'addend': addend, 'evidence': evidence}
-             for original, symbol, addend, evidence in DATA],
+             for original, symbol, addend, evidence in DATA + PINS_D],
 }
-assert len(payload['functions']) == 120 and len(payload['data']) == 3, \
+assert len(payload['functions']) == 120 and len(payload['data']) == 15, \
     (len(payload['functions']), len(payload['data']))
 out.write_text(json.dumps(payload, indent=1) + '\n')
 print(f'P0 pins: {len(payload["functions"])} functions, {len(payload["data"])} data in {out.name}')

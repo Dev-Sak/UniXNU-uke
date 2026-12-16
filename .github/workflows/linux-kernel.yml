@@ -1644,9 +1644,13 @@ jobs:
           # kernel functions reviewed with their native symbols (the
           # _kfree_type_var_impl entry is disambiguated by native_sha256). No
           # policy budget is raised; anchors are count-asserted in the script
-          # (19 + 11 + 90 functions, 3 data).
+          # (19 + 11 + 90 functions, 3 + 12 data). The 12 added data targets
+          # are the hw50 dtrace __data run members + _buffer_map (__common):
+          # exact reference-translation hits with unique native symbols
+          # (chair122); _dtrace_ecb_add.site.69 binds native
+          # _dtrace_ecb_add.site.76 (linker-suffix resolved by run position).
           python3 ../UniXNU-uke/scripts/fix-p0-vtable.py "$BOOTWORK/tree/kits/XnuPrelink/fixtures" || { echo "::error::P0 pins patch failed"; exit 1; }
-          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==3 and len(p['functions'])==120,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST','__ZTV9IOCommand'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
+          python3 -c "import json,sys;p=json.load(open(sys.argv[1]));assert len(p['data'])==15 and len(p['functions'])==120,(len(p['data']),len(p['functions']));assert {e['native_symbol'] for e in p['data']}=={'__ZTV9IOService','_PAGE_SHIFT_CONST','__ZTV9IOCommand','_dtrace_statvar_maxsize_max','_dtrace_strsize_max','_dtrace_buflimit_max','_dtrace_deadman_user','_dtrace_probe_create.site','_dtrace_init.site','_dtrace_strref.site','_dtrace_hash_resize.site','_dtrace_ecb_add.site.76','_dtrace_ecb_aggregation_create.site','_dtrace_format_add.site','_buffer_map'}" "$BOOTWORK/tree/kits/XnuPrelink/fixtures/fileset-24A446-p0-symbols.json" || { echo "::error::P0 pins fixture invalid"; exit 1; }
           if [ "$DEFCONFIG_NAME" = "uke-qemu_defconfig" ]; then
             # QEMU stub archive (QEMU-only source written in Bring-up).
             mkdir -p "$BOOTWORK/tree/build/qemu-stubs"
