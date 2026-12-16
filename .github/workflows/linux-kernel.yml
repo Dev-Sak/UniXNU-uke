@@ -752,6 +752,11 @@ jobs:
           __attribute__((weak)) void *mockfs_vnodeop_opv_desc = 0;
           __attribute__((weak)) int native_ram_block_gpu_addon(const uint8_t **data, uint64_t *bytes) { if (data) *data = 0; if (bytes) *bytes = 0; return 0; }
           __attribute__((weak)) int native_ram_block_volume_seed(const char *uuid, uke_dev_t *device, char *path, size_t size, uint64_t *base, uint64_t *bytes, uint8_t digest[32]) { (void)uuid; (void)device; (void)path; (void)size; if (base) *base = 0; if (bytes) *bytes = 0; if (digest) for (int i = 0; i < 32; i++) digest[i] = 0; return 0; }
+          __attribute__((weak)) unsigned native_ufs_store_mode(void) { return 0; }
+          __attribute__((weak)) int native_ufs_store_open(uint64_t blocks, uint64_t *first, const char **why) { (void)blocks; if (first) *first = 0; if (why) *why = "qemu"; return 0; }
+          __attribute__((weak)) int native_ufs_store_read(uint64_t rel, uint32_t blocks, void *dst) { (void)rel; (void)blocks; (void)dst; return 0; }
+          __attribute__((weak)) int native_ufs_store_sync(void) { return 0; }
+          __attribute__((weak)) unsigned native_ufs_store_gpt_check(void) { return 0; }
           __attribute__((weak)) int native_ufs_store_write(uint64_t rel, uint32_t blocks, const void *src) { (void)rel; (void)blocks; (void)src; return 0; }
           __attribute__((weak)) int native_ufs_store_write_cached(uint64_t rel, uint32_t blocks, const void *src) { (void)rel; (void)blocks; (void)src; return 0; }
           __attribute__((weak)) int native_verified_block_root_authorized(uke_dev_t device) { (void)device; return 0; }
