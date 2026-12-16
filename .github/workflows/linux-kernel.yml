@@ -613,6 +613,7 @@ jobs:
           # off, but OWNER_CACHE_MOUNT/STARTUP and OWNER_DATA_MOUNT run under
           # XNU_BRINGUP_OWNER_CACHE.
           cp UniXNU-uke/scripts/ci-check-loaded-archive-dups.py UniXNU-uke/scripts/check-loaded-archive-dups.py
+          cp UniXNU-uke/scripts/relocate-native-data.py UniXNU/scripts/relocate-native-data.py
           # OWNER gates exempt under BRINGUP_OWNER_CACHE + kern_exec flag +
           # DATA stamp identity + prelinked OSKext -U (crypto pair, userland):
           python3 - <<'PY'
@@ -703,6 +704,12 @@ jobs:
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
               '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
+          # Native __DATA is pinned at the collection __DATA va and the first
+          # retained kext segment sits at +0x1e8000: move every extra-archive
+          # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
+          # before the link, in addition to the per-builder surgeries.
+          rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
@@ -1103,6 +1110,12 @@ jobs:
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
               '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ] && [ -n "${XNU_EXTRA_LD_ARCHIVES:-}" ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=${XNU_EXTRA_LD_ARCHIVES}")\nfi')
+          # Native __DATA is pinned at the collection __DATA va and the first
+          # retained kext segment sits at +0x1e8000: move every extra-archive
+          # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
+          # before the link, in addition to the per-builder surgeries.
+          rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U, QEMU binding waiver)')
           PY
@@ -2089,6 +2102,10 @@ jobs:
               cmd, cmdsize = struct.unpack_from('<II', data, at)
               if cmd == 0x1e:
                   found = True
+              if cmd == 0x19:
+                  name = data[at+8:at+24].rstrip(b'\0').decode(errors='replace')
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', data, at+24)
+                  print(f'SEG {name:20s} vmaddr={vmaddr:#x} vmsize={vmsize:#x} filesize={filesize:#x}')
               at += cmdsize
           print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
@@ -2373,6 +2390,10 @@ jobs:
               cmd, cmdsize = struct.unpack_from('<II', data, at)
               if cmd == 0x1e:
                   found = True
+              if cmd == 0x19:
+                  name = data[at+8:at+24].rstrip(b'\0').decode(errors='replace')
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', data, at+24)
+                  print(f'SEG {name:20s} vmaddr={vmaddr:#x} vmsize={vmsize:#x} filesize={filesize:#x}')
               at += cmdsize
           print(f'LC_SEGMENT_SPLIT_INFO present: {found} (needed for XnuPrelink; provided by EXTRA_KC_LINKARGS=-Wl,-add_split_seg_info)')
           if not found:
