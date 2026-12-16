@@ -602,6 +602,11 @@ jobs:
           rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
           rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then',
               'if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ] && [ "$BOOTSTRAP" = 0 ]; then')
+          # POST HMAC provider object is archive-member lazily pulled; force-load
+          # the namespaced corecrypto archive so __fips_hmacs is linked. The
+          # plain archive is not in the link composition (FINAL list verified).
+          rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
+              'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
@@ -935,6 +940,11 @@ jobs:
           rep('python3 scripts/prepare-xnu-source.py', 'python3 scripts/prepare-xnu-source.py\n' + stubs)
           rep('if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ]; then',
               'if [ "${XNU_SOURCE_CORECRYPTO14:-0}" = 1 ] && [ "$CRYPTO_BOOTSTRAP_MODE" = source ] && [ "$BOOTSTRAP" = 0 ]; then')
+          # POST HMAC provider object is archive-member lazily pulled; force-load
+          # the namespaced corecrypto archive so __fips_hmacs is linked. The
+          # plain archive is not in the link composition (FINAL list verified).
+          rep('KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel $CRYPTO_ARCHIVE"',
+              'KERNEL_EXTRA_ARCHIVES="-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel -Wl,-force_load,$CRYPTO_ARCHIVE"')
           p.write_text(t)
           print('baseline.sh runner patches OK (OWNER exemptions, stamp, OSKext -U)')
           PY
