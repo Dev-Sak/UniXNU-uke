@@ -53,6 +53,7 @@ archives = [
   "build-mockfs-fixture.py",
   "component:AppleKeyStoreState",
   "component:SoftwareAES",
+  "build-software-aes-27.py",
   "component:VirtioMmioBlock",
   "component:VirtioMmioConsole",
   "component:RamBlock",
