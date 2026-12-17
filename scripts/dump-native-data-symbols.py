@@ -45,7 +45,7 @@ if symtab:
         if kind & 0x0e == 0x0e and sec and sec <= len(sections):
             sg, sn, addr, sz = sections[sec - 1]
             if sg in ('__DATA', '__UNIXNU_RW') and addr <= val < addr + sz:
-                rows.append((val, data[st + ix:data.index(b'\0', st + ix)].decode(errors='replace'), sn))
+                rows.append((val, data[st + ix:data.index(b'\0', st + ix)].decode(errors='replace'), f'{sg},{sn}'))
     rows.sort()
     sized = []
     for i, (val, name, sn) in enumerate(rows):
