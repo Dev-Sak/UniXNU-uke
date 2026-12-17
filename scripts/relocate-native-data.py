@@ -82,13 +82,22 @@ def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
         except ValueError:
             break
         member = at + 60
-        chunk = bytearray(data[member:member + size])
+        # BSD ar extended names: the name field is '#1/<len>' and the real name
+        # is prepended to the member payload, so the Mach-O starts at +len.
+        name_field = bytes(header[:16])
+        payload = member
+        if name_field.startswith(b'#1/'):
+            try:
+                payload = member + int(name_field[3:].strip())
+            except ValueError:
+                payload = member
+        chunk = bytearray(data[payload:member + size])
         members += 1
         if len(chunk) >= 8 and chunk[:4] in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe'):
             machos += 1
         m, f = relocate_macho(chunk, allowed)
         if m:
-            data[member:member + size] = chunk
+            data[payload:member + size] = chunk
             moved += m
             freed += f
             changed = True
