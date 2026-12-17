@@ -72,7 +72,7 @@ def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
     data = bytearray(path.read_bytes())
     if data[:8] != b'!<arch>\n':
         return 0, 0
-    at, moved, freed, changed = 8, 0, 0, False
+    at, moved, freed, changed, members, machos = 8, 0, 0, False, 0, 0
     while at + 60 <= len(data):
         header = data[at:at + 60]
         if header[58:60] != b'`\n':
@@ -83,6 +83,9 @@ def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
             break
         member = at + 60
         chunk = bytearray(data[member:member + size])
+        members += 1
+        if len(chunk) >= 8 and chunk[:4] in (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe'):
+            machos += 1
         m, f = relocate_macho(chunk, allowed)
         if m:
             data[member:member + size] = chunk
@@ -90,6 +93,8 @@ def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
             freed += f
             changed = True
         at = member + size + (size & 1)
+    if members:
+        print(f'  {path.name}: {members} members, {machos} mach-o, {moved} sections moved')
     if changed:
         path.write_bytes(data)
     return moved, freed
