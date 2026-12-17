@@ -45,6 +45,13 @@
         unixnu,adt-name = "intc";
         reg = <0x0 0x08000000 0x0 0x10000>,    // distributor
               <0x0 0x080a0000 0x0 0xf60000>;   // redistributors
+        // Apple's IODT resolves interrupt-parent through AAPL,phandle only
+        // (AddPHandle/FindPHandle in IODeviceTreeSupport.cpp). Without it
+        // IODTFindInterruptParent returns NULL and XNU dereferences it in
+        // IODTGetICellCounts (observed as a NULL vtable call on QEMU).
+        // dtc assigns the phandle itself (0x1: the first referenced node);
+        // scripts/check-qemu-dts.py asserts the two stay equal.
+        AAPL,phandle = <0x01>;
         #interrupt-cells = <3>;
         interrupt-controller;
     };
