@@ -2612,7 +2612,8 @@ jobs:
           fi
           # Manifest generated from the ACTUAL delivered set, then verified.
           ( cd preserved && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS && sha256sum -c SHA256SUMS )
-          git add preserved
+          # -f: the private repo .gitignore carries *.macho; the delivered kernel must not be skipped.
+          git add -f preserved
           git commit -m "uke userland kernel (linux-kernel attempt, run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT, sha256 $SHA)"
           git push origin "$BRANCH"
           # Moving pointer (best effort).
