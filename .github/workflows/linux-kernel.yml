@@ -703,13 +703,13 @@ jobs:
           # needs to LINK; give it just the explicitly configured extra LD
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
-              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel ${XNU_EXTRA_LD_ARCHIVES:-}")\nfi')
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  _p1=-L$KERNEL_SDKROOT/usr/local/lib/kernel\n  [ -f "$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a" ] && _p1="$_p1 -lfirehose_kernel"\n  [ -f "$ROOT/build/qemu-stubs/libQemuStubs.a" ] && _p1="$_p1 -Wl,-force_load,$ROOT/build/qemu-stubs/libQemuStubs.a"\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$_p1")\nfi')
           # Native __DATA is pinned at the collection __DATA va and the first
           # retained kext segment sits at +0x1e8000: move every extra-archive
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
-              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
           # cache can be stale/incomplete (5 __firehose_* undefined from
           # subr_log.o/log.o). Rebuild it unless it actually defines them.
@@ -766,6 +766,7 @@ jobs:
           # PL011 console: pe_serial.c compiles the arm,pl011 entry only under
           # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
           # and BCM2837.h does not. Map it to the per-object CFLAG below.
+          printf '%s\n' 'CONFIG_XNU_NATIVE_AES_ARCHIVE="{tree}/build/software-aes-27/libSoftwareAES27.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
           printf '%s\n' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/uke-qemu_defconfig
           printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/uke-qemu_defconfig
           printf '%s\n' 'CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y' >> UniXNU-uke/configs/bootstrap_defconfig
@@ -1120,13 +1121,13 @@ jobs:
           # needs to LINK; give it just the explicitly configured extra LD
           # archives (QEMU stubs), never the crypto/storage force-loads.
           rep('  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi',
-              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=-L$KERNEL_SDKROOT/usr/local/lib/kernel -lfirehose_kernel ${XNU_EXTRA_LD_ARCHIVES:-}")\nfi')
+              '  EXTRA_MAKE_ARGS+=("XNU_EXTERNAL_KERNEL_ARCHIVES=$KERNEL_ARCHIVE_DEPENDENCIES")\nfi\nif [ "$BOOTSTRAP" = 1 ]; then\n  _p1=-L$KERNEL_SDKROOT/usr/local/lib/kernel\n  [ -f "$KERNEL_SDKROOT/usr/local/lib/kernel/libfirehose_kernel.a" ] && _p1="$_p1 -lfirehose_kernel"\n  [ -f "$ROOT/build/qemu-stubs/libQemuStubs.a" ] && _p1="$_p1 -Wl,-force_load,$ROOT/build/qemu-stubs/libQemuStubs.a"\n  EXTRA_MAKE_ARGS+=("LD_KERNEL_ARCHIVES=$_p1")\nfi')
           # Native __DATA is pinned at the collection __DATA va and the first
           # retained kext segment sits at +0x1e8000: move every extra-archive
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
-              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
           # cache can be stale/incomplete (5 __firehose_* undefined from
           # subr_log.o/log.o). Rebuild it unless it actually defines them.
