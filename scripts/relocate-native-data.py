@@ -96,7 +96,7 @@ def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
 
 
 total_moved = total_bytes = 0
-loose = archives = 0
+loose = archives = scanned = 0
 for directory in directories:
     for obj_path in sorted(directory.rglob('*.o')):
         try:
@@ -110,7 +110,11 @@ for directory in directories:
             total_bytes += freed
             loose += 1
 for directory in archive_directories:
-    for archive_path in sorted(directory.rglob('*.a')):
+    found = sorted(directory.rglob('*.a'))
+    if found:
+        print(f'scan {directory.relative_to(root)}: {len(found)} archive(s)')
+    for archive_path in found:
+        scanned += 1
         allowed = CORE_SECTIONS if directory.name == 'xnu' else (b'__data', b'__bss', b'__common')
         moved, freed = relocate_archive(archive_path, allowed)
         if moved:
@@ -118,7 +122,7 @@ for directory in archive_directories:
             total_bytes += freed
             archives += 1
             print(f'{archive_path.relative_to(root)}: {moved} sections, {freed:#x} bytes -> __UNIXNU_RW')
-summary = (f'TOTAL: {loose} loose objects + {archives} archives, {total_moved} sections, '
+summary = (f'TOTAL: {loose} loose objects + {archives}/{scanned} archives moved, {total_moved} sections, '
            f'{total_bytes:#x} bytes moved out of native __DATA')
 print(summary)
 (build / 'native-data-relocation.txt').write_text(summary + '\n')
