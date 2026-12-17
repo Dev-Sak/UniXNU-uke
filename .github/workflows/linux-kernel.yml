@@ -709,7 +709,7 @@ jobs:
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
-              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then python3 "$ROOT/scripts/relocate-core-data.py" "$ROOT" --sections __bss --exclude-path osfmk/arm64/,osfmk/arm/,pexpert/arm/; case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then python3 "$ROOT/scripts/relocate-core-data.py" "$ROOT" --sections __bss; case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
           # cache can be stale/incomplete (5 __firehose_* undefined from
           # subr_log.o/log.o). Rebuild it unless it actually defines them.
@@ -1127,7 +1127,7 @@ jobs:
           # __data/__bss/__common section to __UNIXNU_RW (kit-allocated, RWNX)
           # before the link, in addition to the per-builder surgeries.
           rep('make -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64',
-              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then python3 "$ROOT/scripts/relocate-core-data.py" "$ROOT" --sections __bss --exclude-path osfmk/arm64/,osfmk/arm/,pexpert/arm/; case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
+              'python3 "$ROOT/scripts/relocate-native-data.py" "$ROOT"\nif [ "$BOOTSTRAP" = 0 ]; then python3 "$ROOT/scripts/relocate-core-data.py" "$ROOT" --sections __bss; case "${XNU_EXTRA_LD_ARCHIVES:-}" in *qemu-storage-base*) python3 "$ROOT/scripts/build-qemu-storage-base.py" ;; esac; fi\nmake -C .cache/xnu-work "${XNU_BUILD_TARGET:-build}" SDKROOT="${XNU_SDKROOT:-iphoneos}" ARCH_CONFIGS=ARM64')
           # QEMU link (run 49920713866): libfirehose_kernel.a from the restored
           # cache can be stale/incomplete (5 __firehose_* undefined from
           # subr_log.o/log.o). Rebuild it unless it actually defines them.
