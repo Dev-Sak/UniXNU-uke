@@ -33,10 +33,15 @@ if not build.is_dir():
     raise SystemExit(f'::error::{build} missing')
 EXCLUDED = {'xnu', 'xnu-prelink'}
 directories = [d for d in build.iterdir() if d.is_dir() and d.name not in EXCLUDED]
+# The kernel links its core from intermediate archives under build/xnu: those
+# members need the pass too or the kernel __bss never moves. Only __bss is
+# relocated there; __common (zone/vm state) stays in __DATA.
+archive_directories = [d for d in build.iterdir() if d.is_dir() and d.name != 'xnu-prelink']
+CORE_SECTIONS = {b'__bss'}
 
 
-def relocate_macho(raw):
-    """Rename __DATA __data/__bss/__common sections to __UNIXNU_RW, in place."""
+def relocate_macho(raw, allowed=(b'__data', b'__bss', b'__common')):
+    """Rename allowed __DATA sections to __UNIXNU_RW, in place."""
     if len(raw) < 32:
         return 0, 0
     magic, cpu, _, kind, count = struct.unpack_from('<5I', raw, 0)
@@ -50,7 +55,7 @@ def relocate_macho(raw):
             for section in range(at + 72, at + 72 + 80 * sections, 80):
                 name = bytes(raw[section:section + 16]).rstrip(b'\0')
                 segment = bytes(raw[section + 16:section + 32]).rstrip(b'\0')
-                if segment == b'__DATA' and name in (b'__data', b'__bss', b'__common'):
+                if segment == b'__DATA' and name in allowed:
                     raw[section + 16:section + 32] = b'__UNIXNU_RW'.ljust(16, b'\0')
                     moved += 1
                     freed += struct.unpack_from('<Q', raw, section + 40)[0]
@@ -58,7 +63,7 @@ def relocate_macho(raw):
     return moved, freed
 
 
-def relocate_archive(path):
+def relocate_archive(path, allowed=(b'__data', b'__bss', b'__common')):
     """Patch every Mach-O member of a static archive in place.
 
     Member sizes never change (only segname bytes), so headers, offsets and
@@ -78,7 +83,7 @@ def relocate_archive(path):
             break
         member = at + 60
         chunk = bytearray(data[member:member + size])
-        m, f = relocate_macho(chunk)
+        m, f = relocate_macho(chunk, allowed)
         if m:
             data[member:member + size] = chunk
             moved += m
@@ -104,8 +109,10 @@ for directory in directories:
             total_moved += moved
             total_bytes += freed
             loose += 1
+for directory in archive_directories:
     for archive_path in sorted(directory.rglob('*.a')):
-        moved, freed = relocate_archive(archive_path)
+        allowed = CORE_SECTIONS if directory.name == 'xnu' else (b'__data', b'__bss', b'__common')
+        moved, freed = relocate_archive(archive_path, allowed)
         if moved:
             total_moved += moved
             total_bytes += freed
