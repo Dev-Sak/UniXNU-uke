@@ -111,5 +111,7 @@ for directory in directories:
             total_bytes += freed
             archives += 1
             print(f'{archive_path.relative_to(root)}: {moved} sections, {freed:#x} bytes -> __UNIXNU_RW')
-print(f'TOTAL: {loose} loose objects + {archives} archives, {total_moved} sections, '
-      f'{total_bytes:#x} bytes moved out of native __DATA')
+summary = (f'TOTAL: {loose} loose objects + {archives} archives, {total_moved} sections, '
+           f'{total_bytes:#x} bytes moved out of native __DATA')
+print(summary)
+(build / 'native-data-relocation.txt').write_text(summary + '\n')

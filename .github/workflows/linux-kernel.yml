@@ -2137,6 +2137,8 @@ jobs:
               print('::warning::native kernel lacks LC_SEGMENT_SPLIT_INFO - prelink will fail with "no split-segment relocation information"')
           PY
           echo "--- kernel.log force_load / archive lines ---"
+          echo "--- native-data relocation summary ---"
+          find "$BOOTWORK" "$FULLWORK" -name native-data-relocation.txt -exec cat {} \; 2>/dev/null | tail -3 || true
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto" "$BOOTWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           echo "--- largest native __DATA symbols (symtab) ---"
           python3 ../UniXNU-uke/scripts/dump-native-data-symbols.py "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837" || true
@@ -2439,6 +2441,8 @@ jobs:
           PY
           python3 ../UniXNU-uke/scripts/dump-native-data-symbols.py "$BOOTWORK/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837" || true
           echo "--- kernel.log force_load / archive lines ---"
+          echo "--- native-data relocation summary ---"
+          find "$BOOTWORK" "$FULLWORK" -name native-data-relocation.txt -exec cat {} \; 2>/dev/null | tail -3 || true
           grep -n "force_load\|libNativeLegacyDisplay\|libShengUfs\|libcorecrypto\|test -f" "$FULLWORK/logs/kernel.log" 2>/dev/null | head -20 || true
           # Touch-firmware provenance (chair): the stand-in kernel 56a76fe2
           # embeds NO touch firmware; a real TM build logs the touch object.
