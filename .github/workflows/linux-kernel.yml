@@ -2598,6 +2598,11 @@ jobs:
           rm -rf preserved && mkdir -p preserved
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.macho" preserved/kernel.macho
           cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.json" preserved/kernel.json
+          # Symbol map of the native build: names every native address so a
+          # parked PC in a stripped collection can be resolved.
+          if [ -f "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.map.json" ]; then
+            cp "$GITHUB_WORKSPACE/$FULLWORK/kernel/kernel.map.json" preserved/kernel.map.json
+          fi
           # Provenance so local assembly can pair the exact seed (chair):
           if [ -f "$GITHUB_WORKSPACE/$FULLWORK/tree/build/xnu/owner-data-volume.h" ]; then
             cp "$GITHUB_WORKSPACE/$FULLWORK/tree/build/xnu/owner-data-volume.h" preserved/owner-data-volume.h
