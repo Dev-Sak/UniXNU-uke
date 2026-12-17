@@ -4,18 +4,22 @@
 Native __DATA is pinned at the collection __DATA va and the first retained kext
 segment (com.apple.kec.Libm,__DATA) sits at +0x1e8000, so the native __DATA
 vmsize must stay <= 0x1e8000 (kits/XnuPrelink/fileset_layout.py:244 refuses the
-placement otherwise, run 49887636486). __UNIXNU_RW is the contract-legal
-overflow storage: the kit allocates it (fileset_layout.py:139-148, RW is exempt
-from the size==filesize rule) and arm_vm_init maps it RWNX
+placement otherwise). __UNIXNU_RW is the contract-legal overflow storage: the
+kit allocates it (fileset_layout.py:139-148, RW is exempt from the
+size==filesize rule) and arm_vm_init maps it RWNX
 (patches/xnu-12377/uke-iris-kernel-segments.patch).
 
-This pass walks the tree's top-level build/ archive directories (never
-build/xnu or build/xnu-prelink, whose objects are the kernel itself) and, for
-every ARM64 Mach-O object, renames the segment of its __DATA __data/__bss/
-__common sections to __UNIXNU_RW. Only the 16-byte segment-name field changes:
-section ordinals, relocations, alignment and contents are untouched, so every
-relocated byte stays identical. Already-relocated objects are skipped, so the
-pass is idempotent and composes with the per-builder surgeries.
+Every ARM64 Mach-O object under the tree's top-level build/ archive
+directories - as a loose .o file AND as a member inside every .a archive - has
+the segment of its __DATA __data/__bss/__common sections renamed to
+__UNIXNU_RW. build/xnu and build/xnu-prelink are excluded: those objects are
+the kernel itself and are handled by relocate-core-data.py.
+
+Only the 16-byte segment-name field changes: section ordinals, relocations,
+alignment and contents are untouched, so every relocated byte stays identical
+and archive member sizes (and therefore headers and the symbol index) stay
+valid. Already-relocated objects are skipped, so the pass is idempotent and
+composes with the per-builder surgeries.
 
 Usage: relocate-native-data.py <tree-root>
 """
@@ -28,38 +32,84 @@ build = root / 'build'
 if not build.is_dir():
     raise SystemExit(f'::error::{build} missing')
 EXCLUDED = {'xnu', 'xnu-prelink'}
-objects = sorted(p for d in build.iterdir() if d.is_dir() and d.name not in EXCLUDED
-                 for p in d.rglob('*.o'))
+directories = [d for d in build.iterdir() if d.is_dir() and d.name not in EXCLUDED]
+
+
+def relocate_macho(raw):
+    """Rename __DATA __data/__bss/__common sections to __UNIXNU_RW, in place."""
+    if len(raw) < 32:
+        return 0, 0
+    magic, cpu, _, kind, count = struct.unpack_from('<5I', raw, 0)
+    if (magic, cpu) != (0xfeedfacf, 0x0100000c):
+        return 0, 0
+    at, moved, freed = 32, 0, 0
+    for _ in range(count):
+        command, length = struct.unpack_from('<2I', raw, at)
+        if command == 0x19:  # LC_SEGMENT_64
+            sections, = struct.unpack_from('<I', raw, at + 64)
+            for section in range(at + 72, at + 72 + 80 * sections, 80):
+                name = bytes(raw[section:section + 16]).rstrip(b'\0')
+                segment = bytes(raw[section + 16:section + 32]).rstrip(b'\0')
+                if segment == b'__DATA' and name in (b'__data', b'__bss', b'__common'):
+                    raw[section + 16:section + 32] = b'__UNIXNU_RW'.ljust(16, b'\0')
+                    moved += 1
+                    freed += struct.unpack_from('<Q', raw, section + 40)[0]
+        at += length
+    return moved, freed
+
+
+def relocate_archive(path):
+    """Patch every Mach-O member of a static archive in place.
+
+    Member sizes never change (only segname bytes), so headers, offsets and
+    the symbol index stay valid untouched.
+    """
+    data = bytearray(path.read_bytes())
+    if data[:8] != b'!<arch>\n':
+        return 0, 0
+    at, moved, freed, changed = 8, 0, 0, False
+    while at + 60 <= len(data):
+        header = data[at:at + 60]
+        if header[58:60] != b'`\n':
+            break
+        try:
+            size = int(bytes(header[48:58]).decode().strip())
+        except ValueError:
+            break
+        member = at + 60
+        chunk = bytearray(data[member:member + size])
+        m, f = relocate_macho(chunk)
+        if m:
+            data[member:member + size] = chunk
+            moved += m
+            freed += f
+            changed = True
+        at = member + size + (size & 1)
+    if changed:
+        path.write_bytes(data)
+    return moved, freed
+
+
 total_moved = total_bytes = 0
-touched = []
-for obj_path in objects:
-    try:
-        raw = bytearray(obj_path.read_bytes())
-        if len(raw) < 32:
-            continue
-        magic, cpu, _, kind, count = struct.unpack_from('<5I', raw, 0)
-        if (magic, cpu) != (0xfeedfacf, 0x0100000c):
-            continue
-        at, moved, freed = 32, 0, 0
-        for _ in range(count):
-            command, length = struct.unpack_from('<2I', raw, at)
-            if command == 0x19:  # LC_SEGMENT_64
-                sections, = struct.unpack_from('<I', raw, at + 64)
-                for section in range(at + 72, at + 72 + 80 * sections, 80):
-                    name = raw[section:section + 16].rstrip(b'\0')
-                    segment = raw[section + 16:section + 32].rstrip(b'\0')
-                    if segment == b'__DATA' and name in (b'__data', b'__bss', b'__common'):
-                        raw[section + 16:section + 32] = b'__UNIXNU_RW'.ljust(16, b'\0')
-                        moved += 1
-                        freed += struct.unpack_from('<Q', raw, section + 40)[0]
-            at += length
+loose = archives = 0
+for directory in directories:
+    for obj_path in sorted(directory.rglob('*.o')):
+        try:
+            raw = bytearray(obj_path.read_bytes())
+        except OSError as error:
+            raise SystemExit(f'::error::{obj_path}: {error}')
+        moved, freed = relocate_macho(raw)
         if moved:
             obj_path.write_bytes(raw)
             total_moved += moved
             total_bytes += freed
-            touched.append((obj_path.relative_to(root), moved, freed))
-    except (OSError, struct.error) as error:
-        raise SystemExit(f'::error::{obj_path}: {error}')
-for path, moved, freed in touched:
-    print(f'{path}: {moved} sections, {freed:#x} bytes -> __UNIXNU_RW')
-print(f'TOTAL: {len(touched)} objects, {total_moved} sections, {total_bytes:#x} bytes moved out of native __DATA')
+            loose += 1
+    for archive_path in sorted(directory.rglob('*.a')):
+        moved, freed = relocate_archive(archive_path)
+        if moved:
+            total_moved += moved
+            total_bytes += freed
+            archives += 1
+            print(f'{archive_path.relative_to(root)}: {moved} sections, {freed:#x} bytes -> __UNIXNU_RW')
+print(f'TOTAL: {loose} loose objects + {archives} archives, {total_moved} sections, '
+      f'{total_bytes:#x} bytes moved out of native __DATA')
