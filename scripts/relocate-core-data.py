@@ -23,9 +23,13 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('root', type=Path)
 parser.add_argument('--sections', default='__lock_grp,__refgrps,__data',
                     help='comma-separated __DATA section names to relocate')
+parser.add_argument('--exclude-path', default='',
+                    help='comma-separated path fragments whose objects are left untouched '
+                         '(early arch boot state stays in __DATA)')
 args = parser.parse_args()
 root = args.root.resolve()
 allowed = {name.encode() for name in args.sections.split(',') if name}
+excluded = tuple(fragment for fragment in args.exclude_path.split(',') if fragment)
 xnu = root / 'build/xnu/ios-obj'
 if not xnu.is_dir():
     raise SystemExit(f'::error::{xnu} missing')
@@ -33,6 +37,8 @@ objects = sorted(xnu.rglob('*.o'))
 total_sections = total_bytes = 0
 by_section = {}
 for obj_path in objects:
+    if excluded and any(fragment in str(obj_path.relative_to(root)) for fragment in excluded):
+        continue
     try:
         raw = bytearray(obj_path.read_bytes())
         if len(raw) < 32:
