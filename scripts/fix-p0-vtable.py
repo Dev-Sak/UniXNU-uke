@@ -831,9 +831,23 @@ PINS_E = [
     ('0xfffffe0007f06128', '__ZN14IOPMrootDomain9metaClassE', 0,
      '__DATA_CONST,__const gMetaClass pointer object at __ZTV14IOPMrootDomain - 0x10 (vstart 16: the adjacent 175-slot table scores 59/1 vs ref __ZTV14IOPMrootDomain). Reference and native both name __ZN<c>9metaClassE at __ZTV<c> - 0x10; the object content follows the gMetaClass-pointer pattern corroborated by the f06128/ec9f88 owner-import cases.'),
 ]
-assert len(PINS) == 19 and len(PINS_B) == 11 and len(PINS_C) == 90, \
+
+# Interior-kext-load target: ml_get_timebase() is referenced by 25 retained
+# kexts but was not paired (the map has no entry for it), so every call went to
+# the unmapped-function stub (hardware panic 0xac1536c, x1 slot target
+# 0xfffffff00aecef24). Verified: the 48-byte reference function starts at
+# 0xfffffe000aecef24 with sha256 abb7c19e..., and its code is exactly
+# getCpuDatap()->cpu_base_timebase + CNTVCTSS_EL0 with the retry loop.
+PINS_B += [
+    (0xfffffe000aecef24, 48, 'abb7c19ec8e64fd9442b0ac63d517c44dd947f80781419e9cf943ce14161035b',
+     '_ml_get_timebase',
+     'Exact 48-byte reference function at an LC_FUNCTION_STARTS entry: mrs getCpuData, '
+     'reads cpu_base_timebase and CNTVCTSS_EL0 with the S2R retry loop, returns clock+timebase. '
+     '25 retained kexts reference it and every call was redirected to the unmapped-function stub.'),
+]
+assert len(PINS) == 19 and len(PINS_B) == 12 and len(PINS_C) == 90, \
     (len(PINS), len(PINS_B), len(PINS_C))
-assert len({pin[0] for pin in PINS + PINS_B + PINS_C}) == 120
+assert len({pin[0] for pin in PINS + PINS_B + PINS_C}) == 121
 assert len({pin[3] for pin in PINS_C}) == 90, 'PINS_C native symbols must be unique'
 assert len(DATA) == 3 and len(PINS_D) == 12, (len(DATA), len(PINS_D))
 assert len(PINS_E) == 15, len(PINS_E)
@@ -879,7 +893,7 @@ payload = {
     'data': [{'original': original, 'native_symbol': symbol, 'addend': addend, 'evidence': evidence}
              for original, symbol, addend, evidence in DATA + PINS_D + PINS_E],
 }
-assert len(payload['functions']) == 120 and len(payload['data']) == 30, \
+assert len(payload['functions']) == 121 and len(payload['data']) == 30, \
     (len(payload['functions']), len(payload['data']))
 out.write_text(json.dumps(payload, indent=1) + '\n')
 print(f'P0 pins: {len(payload["functions"])} functions, {len(payload["data"])} data in {out.name}')
