@@ -762,7 +762,7 @@ jobs:
           __attribute__((weak)) int native_verified_block_root_authorized(uke_dev_t device) { (void)device; return 0; }
           __attribute__((weak)) int native_verified_block_volume_device(const char *uuid, uke_dev_t *device, char *path, size_t size) { (void)uuid; if (device) *device = 0; if (path && size) path[0] = 0; return 0; }
           EOF
-          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a -Wl,-force_load,{tree}/build/qemu-storage-base/libQemuStorageBase.a"' >> UniXNU-uke/configs/uke-qemu_defconfig
           # PL011 console: pe_serial.c compiles the arm,pl011 entry only under
           # PL011_UART, which the VMAPPLE machine config defines (VMAPPLE.h:59-60)
           # and BCM2837.h does not. Map it to the per-object CFLAG below.
@@ -778,7 +778,7 @@ jobs:
           # (scripts/unixnu/kernel.py:294).
           printf '%s\n' 'CONFIG_XNU_SOURCE_CORECRYPTO14=y' 'CONFIG_XNU_ARMCPU=y' 'CONFIG_XNU_ARMVIRT_PLATFORM=y' 'CONFIG_XNU_PL011_UART=y' >> UniXNU-uke/configs/bootstrap_defconfig
           test "$(grep -c '^CONFIG_XNU_ARMVIRT_PLATFORM=y' UniXNU-uke/configs/bootstrap_defconfig)" = "1" || { echo "::error::bootstrap ARMVIRT_PLATFORM append did not land exactly once"; exit 1; }
-          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a"' >> UniXNU-uke/configs/bootstrap_defconfig
+          printf '%s\n' 'CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/qemu-stubs/libQemuStubs.a -Wl,-force_load,{tree}/build/qemu-storage-base/libQemuStorageBase.a"' >> UniXNU-uke/configs/bootstrap_defconfig
           tail -2 UniXNU-uke/configs/uke-qemu_defconfig; tail -2 UniXNU-uke/configs/bootstrap_defconfig
           # Prelink fileset reference: emit_prelink.py:335 reads the path
           # unconditionally (--allow-missing only tolerates missing matched

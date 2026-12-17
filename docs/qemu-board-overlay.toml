@@ -56,6 +56,10 @@ archives = [
   "component:VirtioMmioBlock",
   "component:VirtioMmioConsole",
   "component:RamBlock",
+  # The shared IOBlockStorageDevice base class of the two transports above.
+  # Runs after pass1 compile records exist; the archive is force-loaded through
+  # CONFIG_XNU_EXTRA_LD_ARCHIVES (workflow QEMU branch).
+  "build-qemu-storage-base.py",
   # "build-native-legacy-display-27.py" is intentionally absent for the first QEMU
   # milestone (reach launchd on the serial console): it requires QcaBluetooth,
   # Ath12kWifi, Sm7675Platform remoteproc, PEN, QcomDwc3, Iris, touch and kit stems.
